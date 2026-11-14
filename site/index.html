@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger Lab</title>
+<meta name="description" content="Build a verified claim ledger for a paper with Groq agents, then test whether it is any good. Runs in your own GitHub Codespace.">
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1f23; --muted: #5d636e; --line: #e2e2dd;
+    --accent: #2f6fd6; --accent-ink: #ffffff; --soft: #eef3fc; --warn: #8a5a00; --warn-bg: #fff6e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36;
+      --accent: #6a9cf0; --accent-ink: #0d1117; --soft: #1c2533; --warn: #f0c060; --warn-bg: #2a2416;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36;
+    --accent: #6a9cf0; --accent-ink: #0d1117; --soft: #1c2533; --warn: #f0c060; --warn-bg: #2a2416;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 64px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--muted); font-size: 14px; }
+  .brand b { color: var(--accent); }
+  h1 { font-size: 32px; line-height: 1.2; margin: 16px 0 12px; letter-spacing: -0.01em; }
+  h2 { font-size: 20px; margin: 40px 0 12px; }
+  p { margin: 0 0 12px; }
+  .lead { font-size: 18px; color: var(--muted); }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 8px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 8px;
+    font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--panel);
+  }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .small { font-size: 14px; color: var(--muted); }
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+  .steps li {
+    counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 16px 16px 16px 56px; position: relative;
+  }
+  .steps li::before {
+    content: counter(s); position: absolute; left: 16px; top: 16px; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px;
+  }
+  .steps b { display: block; margin-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  .note { background: var(--warn-bg); color: var(--ink); border-left: 3px solid var(--warn); padding: 12px 16px; border-radius: 6px; margin: 16px 0; }
+  ul.plain { padding-left: 20px; margin: 0 0 12px; }
+  ul.plain li { margin-bottom: 6px; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--soft); padding: 1px 6px; border-radius: 4px; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
+  @media (max-width: 520px) { h1 { font-size: 26px; } .btn { width: 100%; justify-content: center; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><b>&#9670;</b> Ledger Lab</div>
+  <h1>Is this paper's method something you can trust and reuse?</h1>
+  <p class="lead">Give Ledger Lab a paper and its code. Agents on Groq extract every claim, check what they can by running the authors' code, attack their own ledger and settle what the evidence allows. A blind test then tells you whether the ledger is any good.</p>
+
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/codespaces/new?repo=TZstats-Columbia/ledger-lab&amp;ref=lean-harness-rate-limits">Open in GitHub Codespaces</a>
+    <a class="btn" href="https://console.groq.com/keys">Get a free Groq key</a>
+  </div>
+  <p class="small">Ledger Lab runs in your own Codespace, because each run takes minutes and runs the authors' code. The repository is private: ask the team for access first.</p>
+
+  <h2>Start in five minutes</h2>
+  <ol class="steps">
+    <li><b>Open a Codespace</b>Click the button above and choose <em>Create codespace</em>. Setup takes two or three minutes, then the app starts by itself.</li>
+    <li><b>Open the app</b>In the Codespace, open the <em>Ports</em> tab and click the globe next to port 8000.</li>
+    <li><b>Paste your Groq key</b>Paste it in the box at the top of the page and click <em>Check key</em>. Your key stays in the browser tab and in memory during a run. It is never written to disk.</li>
+    <li><b>Add a paper</b>Paste an arXiv link or upload the PDF, plus the GitHub link to the authors' code or a zip of it.</li>
+    <li><b>Build, test, try</b>Click <em>Build ledger</em>. When it finishes, click <em>Write the test</em>, review and lock the questions in the Evaluate tab, then click <em>Answer and grade</em>. Finish with <em>Try it</em> on your own problem.</li>
+  </ol>
+
+  <h2>What the free Groq plan covers</h2>
+  <p>Each free key allows about 200K tokens per model per day, across three models. Ledger Lab spreads every request across all three and waits a few seconds instead of hitting the per-minute limit.</p>
+  <table>
+    <tr><th>Run on a 20-page paper</th><th>Tokens</th><th>Time with one key</th></tr>
+    <tr><td>Build the ledger</td><td>about 200K</td><td>about 12 minutes</td></tr>
+    <tr><td>Write the test, answer and grade</td><td>about 150K</td><td>about 6 minutes</td></tr>
+    <tr><td>Whole run</td><td>about 350K to 400K</td><td>under 20 minutes</td></tr>
+  </table>
+  <p class="small">Measured on live runs in November 2026. The page shows its own estimate before each step and warns you if today's budget will not cover it.</p>
+  <div class="note">One key covers one full run a day. Keys from <b>different</b> Groq organisations add up: paste several, separated by commas. Two keys from the same organisation share one budget.</div>
+
+  <h2>If something stops</h2>
+  <ul class="plain">
+    <li><b>"Paused" or "out of quota".</b> Today's free budget ran out. Your progress is saved. Click the same step again after the daily reset.</li>
+    <li><b>"Resting it" or "waiting" in the log.</b> Normal. A model hit its per-minute limit and the run moved to another model or waited a few seconds.</li>
+    <li><b>The Codespace stopped.</b> Codespaces stop after about 30 idle minutes. Open it again from github.com/codespaces. The app restarts by itself and your projects are still there.</li>
+    <li><b>Closed book scores near the top.</b> The questions test general knowledge, not this paper. Edit them around facts only this paper can give, then lock and answer again.</li>
+  </ul>
+
+  <h2>How to read the result</h2>
+  <p>The test compares answers from three kinds of material: one paragraph about the paper (closed book), a one-pass summary, and the verified ledger. A blind grader scores each answer from 0 to 2 and flags overclaims, where something unsupported is presented as established. A good ledger beats the summary and overclaims less. The questions, ledger and grades all come from models of one family, so treat the scores as a screen and read the overclaims yourself.</p>
+
+  <footer class="small">Ledger Lab implements the protocol from <em>Answering to Two Parties</em> (Study 1). Free-plan limits as measured from Groq's headers, November 2026.</footer>
+</main>
+</body>
+</html>
