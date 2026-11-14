@@ -237,3 +237,68 @@ a.btn.ghost { background: transparent; font-weight: 500; }
 .samples { display: grid; gap: 8px; }
 .sample { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); flex-wrap: wrap; }
 .pill.tiny { font-size: 10px; padding: 0 6px; }
+
+/* ---- motion: stage changes are the thing to see ------------------------------------- */
+:root { --m-150: 150ms; --m-200: 200ms; --m-300: 300ms; --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); }
+.stagebar { margin-bottom: 12px; }
+.rail { position: relative; height: 26px; margin: 0 12px 10px; }
+.rail::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--line); border-radius: 2px; }
+.railfill { position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--accent); border-radius: 2px; transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out); }
+.raildots { position: absolute; inset: 0; display: flex; justify-content: space-between; }
+.rdot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--panel); border: 2px solid var(--line); color: var(--muted); transition: transform var(--m-300) var(--ease-out), opacity var(--m-200); }
+.rdot.running { border-color: var(--accent); color: var(--accent); transform: scale(1.25); animation: ring 1.6s ease-out infinite; }
+.rdot.done { background: var(--est); border-color: var(--est); color: transparent; position: relative; }
+.rdot.done::after { content: "✓"; position: absolute; color: #fff; font-size: 13px; }
+.rdot.skipped { opacity: .45; }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+.stagebanner { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); }
+.stagebanner.enter { animation: bannerin var(--m-300) var(--ease-out); }
+@keyframes bannerin { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.sb-step { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.sb-title { font-size: 16px; }
+.sb-what { color: var(--muted); font-size: 13px; flex-basis: 100%; }
+.stagebanner.s-attack { border-left-color: var(--cont); } .stagebanner.s-attack .sb-step { color: var(--cont); }
+.stagebanner.s-settle { border-left-color: var(--auth); } .stagebanner.s-settle .sb-step { color: var(--auth); }
+.stagebanner.s-package, .stagebanner.s-done { border-left-color: var(--est); } .stagebanner.s-package .sb-step, .stagebanner.s-done .sb-step { color: var(--est); }
+
+.nfill { width: 100% !important; transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out) !important; }
+.node.running .nfill { background-image: linear-gradient(90deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 55%, white) 50%, var(--accent) 100%); background-size: 200% 100%; animation: flowbar 1.4s linear infinite; }
+@keyframes flowbar { to { background-position: -200% 0; } }
+.node { transition: transform var(--m-300) var(--ease-out), opacity var(--m-300) var(--ease-out), border-color var(--m-300), box-shadow var(--m-300); }
+.node.running { transform: translateY(-3px); }
+.node.justrun { animation: nodein var(--m-300) var(--ease-out); }
+@keyframes nodein { from { opacity: .6; transform: translateY(4px); } to { opacity: 1; transform: translateY(-3px); } }
+.node.done .num { position: relative; color: transparent; }
+.node.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; }
+.node.justdone .num { animation: checkin var(--m-300) var(--ease-out); }
+.node.justdone { animation: doneflash 1.2s ease-out; }
+@keyframes checkin { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes doneflash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--est) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+
+.ctr.bump .v { animation: bump var(--m-300) var(--ease-out); }
+@keyframes bump { from { color: var(--accent); transform: translateY(-3px); } to { color: var(--ink); transform: none; } }
+.ctr .v { display: inline-block; }
+#nowText.swap { animation: swapin var(--m-200) var(--ease-out); display: inline-block; }
+@keyframes swapin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+.feed .ev { animation: evin var(--m-300) var(--ease-out); }
+@keyframes evin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.ev.stagehead { border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-radius: 6px; margin: 10px 0 4px; padding: 10px 6px; position: relative; }
+.ev.stagehead b { font-size: 15px; }
+.ev.result { animation: resultin var(--m-300) var(--ease-out); }
+@keyframes resultin { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+
+.replayctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.rprog { flex: 1; min-width: 120px; height: 6px; background: var(--soft); border-radius: 3px; overflow: hidden; }
+.rfill { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out); }
+
+@media (max-width: 860px) { .rail { margin: 0 4px 8px; } }
+@media (prefers-reduced-motion: reduce) {
+  .rdot.running, .node.running .nfill, .node.justdone, .node.justdone .num, .node.justrun, .stagebanner.enter,
+  .feed .ev, .ev.result, .ctr.bump .v, #nowText.swap { animation: none !important; }
+  .railfill, .nfill, .node, .rfill, .rdot { transition: none !important; }
+  .node.running { transform: none; }
+}
+@media (min-width: 861px) {
+  .stagebar { position: sticky; top: 58px; z-index: 4; background: var(--bg); padding: 6px 0 8px; margin-top: -6px; }
+}

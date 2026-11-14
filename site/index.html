@@ -122,6 +122,54 @@
   .db table { font-size: 13px; } .db td, .db th { font-size: 13px; padding: 6px 8px; }
   .db code { font-size: 12px; }
   .db li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
+  /* motion: 150 / 200 / 300 ms, ease-out on enter, transform and opacity only */
+  :root { --m-200: 200ms; --m-300: 300ms; --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
+  .meta { color: var(--muted); margin: -4px 0 8px; }
+  .rprog { height: 5px; background: var(--soft); border-radius: 3px; overflow: hidden; }
+  .rfill { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out); }
+  .rtime { color: var(--muted); text-align: right; margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
+  .rail { position: relative; height: 26px; margin: 4px 12px 10px; }
+  .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--line); border-radius: 2px; }
+  .railfill { position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--accent); border-radius: 2px; transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out); }
+  .raildots { position: absolute; inset: 0; display: flex; justify-content: space-between; }
+  .rdot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--panel); border: 2px solid var(--line); color: var(--muted); transition: transform var(--m-300) var(--ease-out), opacity var(--m-200); position: relative; }
+  .rdot.running { border-color: var(--accent); color: var(--accent); transform: scale(1.25); animation: ring 1.6s ease-out infinite; }
+  .rdot.done { background: var(--est); border-color: var(--est); color: transparent; }
+  .rdot.done::after { content: "✓"; position: absolute; color: #fff; font-size: 13px; }
+  @keyframes ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent); } 100% { box-shadow: 0 0 0 10px transparent; } }
+  .stagebanner { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--accent); }
+  .stagebanner.enter { animation: bannerin var(--m-300) var(--ease-out); }
+  @keyframes bannerin { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  .sb-step { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+  .sb-title { font-size: 16px; } .sb-what { color: var(--muted); font-size: 13px; flex-basis: 100%; }
+  .stagebanner.s-attack { border-left-color: var(--cont); } .stagebanner.s-attack .sb-step { color: var(--cont); }
+  .stagebanner.s-settle { border-left-color: var(--auth); } .stagebanner.s-settle .sb-step { color: var(--auth); }
+  .stagebanner.s-package, .stagebanner.s-done { border-left-color: var(--est); } .stagebanner.s-package .sb-step, .stagebanner.s-done .sb-step { color: var(--est); }
+  .nfill { width: 100% !important; transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out) !important; }
+  .node.running .nfill { background-image: linear-gradient(90deg, var(--accent) 0%, color-mix(in srgb, var(--accent) 55%, white) 50%, var(--accent) 100%); background-size: 200% 100%; animation: flowbar 1.4s linear infinite; }
+  @keyframes flowbar { to { background-position: -200% 0; } }
+  .node.running { transform: translateY(-3px); }
+  .node.justrun { animation: nodein var(--m-300) var(--ease-out); }
+  @keyframes nodein { from { opacity: .6; transform: translateY(4px); } to { opacity: 1; transform: translateY(-3px); } }
+  .node.done .num { position: relative; color: transparent; }
+  .node.done .num::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 12px; }
+  .node.justdone .num { animation: checkin var(--m-300) var(--ease-out); }
+  .node.justdone { animation: doneflash 1.2s ease-out; }
+  @keyframes checkin { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes doneflash { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--est) 55%, transparent); } 100% { box-shadow: 0 0 0 12px transparent; } }
+  .ctr .v { display: inline-block; }
+  .ctr.bump .v { animation: bump var(--m-300) var(--ease-out); }
+  @keyframes bump { from { color: var(--accent); transform: translateY(-3px); } to { color: var(--ink); transform: none; } }
+  .ev { animation: fadein var(--m-300) var(--ease-out) !important; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(8px); } }
+  .ev.result { animation: resultin var(--m-300) var(--ease-out) !important; }
+  @keyframes resultin { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  .ev.stage { border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, var(--panel)); border-radius: 6px; margin: 10px 0 4px; padding: 10px 6px; }
+  #start { margin-top: 8px; }
+  @media (prefers-reduced-motion: reduce) {
+    .rdot.running, .node.running .nfill, .node.justdone, .node.justdone .num, .node.justrun, .stagebanner.enter, .ev, .ev.result, .ctr.bump .v { animation: none !important; }
+    .railfill, .nfill, .rfill, .rdot, .node { transition: none !important; } .node.running { transform: none; }
+  }
   @media (max-width: 900px) {
     .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .kit, .how { grid-template-columns: 1fr 1fr; }
@@ -154,15 +202,31 @@
   </div>
   <p class="small">Ledger Lab runs in your own Codespace, because a build takes minutes and runs the authors' code. The repository is private: ask the team for access first.</p>
 
+  <section class="narrow" id="start">
+  <h2>Start in five minutes</h2>
+  <ol class="steps">
+    <li><b>Open a Codespace with your key</b>Click <em>Open in GitHub Codespaces</em>. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. This one is required. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. Then click <em>Create codespace</em>.</li>
+    <li><b>Open the app</b>If VS Code asks whether you trust the authors of the files, click <em>Trust Folder &amp; Continue</em>. A start page opens with an <em>Open Ledger Lab</em> link. Click it and the app opens in a new tab.</li>
+    <li><b>Paste the paper and the code</b>An arXiv link or a PDF, and the GitHub link to the authors' code or a zip of it. Click <em>Build the ledger</em>. That is the last click.</li>
+    <li><b>Watch it run</b>The six steps light up as they work. The activity feed says what each part produced and what the model is thinking, and a short card explains each stage when it finishes.</li>
+    <li><b>Take the kit</b>Read the transfer card and the reuse checklist in the app, or click <em>Download the kit</em> for everything as a zip.</li>
+  </ol>
+  </section>
+
   <h2 id="watch">Watch a paper go through</h2>
-  <p class="sub">A replay of a real build: <em>Target-Aware Linear Regression Under Distribution Shift</em> and its code, on one free Groq key. Every line, number and quote below is from that run. The replay squeezes <span id="realMin">13 minutes</span> into about a minute and a half.</p>
+  <p class="sub">A replay of a real build: <em>Target-Aware Linear Regression Under Distribution Shift</em> and its code, on one free Groq key. Every line, number and quote below is from that run. It took <span id="realMin">13 minutes</span>; the replay runs at a readable pace, about <span id="replayMin">7 minutes</span>, with the pauses where the run waited. Change the speed or skip to the result at any time.</p>
   <div class="player" id="player">
     <div class="pbar">
       <button class="btn primary small" id="play">Play the run</button>
+      <button class="btn small" id="pause" hidden>Pause</button>
       <button class="btn small" id="skip">Skip to the result</button>
+      <label class="small">Speed <select id="speed" aria-label="Replay speed"><option value="1.7">Slow</option><option value="1" selected>Normal</option><option value="0.45">Fast</option></select></label>
       <label class="small"><input type="checkbox" id="think" checked> show model thinking</label>
-      <span class="meta" id="meta"></span>
     </div>
+    <div class="meta small" id="meta"></div>
+    <div class="rprog" aria-hidden="true"><div class="rfill" id="rfill"></div></div><div class="rtime small" id="rtime"></div>
+    <div class="rail" aria-hidden="true"><div class="railfill" id="railFill"></div><div class="raildots" id="railDots"></div></div>
+    <div class="stagebanner" id="banner" aria-live="polite"><span class="sb-step" id="sbStep">Ready</span><b class="sb-title" id="sbTitle">Six steps, from the paper to the kit</b><span class="sb-what" id="sbWhat">Press Play the run to watch each step light up.</span></div>
     <div class="flow" id="flow"></div>
     <div class="ctrs" id="ctrs"></div>
     <div class="feed" id="feed" aria-live="polite"><div class="ev wide"><span class="t"></span><div class="small">Press <b>Play the run</b>. Each step lights up as the agents work; a green card says what each stage found.</div></div></div>
@@ -190,15 +254,6 @@
   </div>
 
   <div class="narrow">
-  <h2>Start in five minutes</h2>
-  <ol class="steps">
-    <li><b>Open a Codespace with your key</b>Click <em>Open in GitHub Codespaces</em>. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. This one is required. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. Then click <em>Create codespace</em>.</li>
-    <li><b>Open the app</b>If VS Code asks whether you trust the authors of the files, click <em>Trust Folder &amp; Continue</em>. A start page opens with an <em>Open Ledger Lab</em> link. Click it and the app opens in a new tab.</li>
-    <li><b>Paste the paper and the code</b>An arXiv link or a PDF, and the GitHub link to the authors' code or a zip of it. Click <em>Build the ledger</em>. That is the last click.</li>
-    <li><b>Watch it run</b>The six steps light up as they work. The activity feed says what each part produced and what the model is thinking, and a short card explains each stage when it finishes.</li>
-    <li><b>Take the kit</b>Read the transfer card and the reuse checklist in the app, or click <em>Download the kit</em> for everything as a zip.</li>
-  </ol>
-
   <h2>What the free Groq plan covers</h2>
   <p>Each free key allows about 200K tokens per model per day, across three models. The app counts what each model has left and moves work to the models with budget.</p>
   <table>
@@ -233,6 +288,15 @@ const short = (m) => String(m || "").replace("openai/", "").replace("qwen/", "")
 const EST = ["PROVEN", "SHOWN", "CODE_FACT", "MEASURED", "DERIVED", "upheld_claim", "passed"];
 const NOT = ["ASSERTED", "ASSUMED_EXPLICIT", "ASSUMED_IMPLICIT", "claim_narrowed", "open"];
 const chip = (s) => (EST.includes(s) ? "est" : NOT.includes(s) ? "notest" : ["CONTESTED", "claim_downgraded", "failed"].includes(s) ? "cont" : "auth");
+const WHAT = {
+  paper: "An agent reads the paper part by part and records every claim and assumption, each with a short quote.",
+  code: "It reads the authors' code and records what the code really does, with file and line numbers.",
+  checks: "It writes a short script that calls the authors' own functions, to test central claims.",
+  attack: "A second agent tries to break each claim: overreach, missing evidence, paper and code disagreeing.",
+  settle: "Each challenge is weighed against the evidence: the claim is upheld, narrowed, downgraded, or sent to the authors.",
+  package: "The ledger becomes a transfer card, a reuse checklist and a code map.",
+};
+const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const NODES = [
   ["paper", "Read the paper", "READ", "t-read"], ["code", "Read the code", "READ", "t-read"], ["checks", "Run checks", "CHECK", "t-read"],
   ["attack", "Attack", "ATTACK", "t-attack"], ["settle", "Settle", "SETTLE", "t-settle"], ["package", "Package the kit", "PACK", "t-pack"],
@@ -248,27 +312,57 @@ const KIT = [
   ["author-questions.md", "Author questions", "What only the authors can settle, with what happens if they never answer."],
   ["ledger.yaml", "Claim ledger", "Every claim and assumption with its quote, status, evidence and challenges. The source of everything else."],
 ];
-let RUN = null, timer = null, idx = 0, S = null;
+let RUN = null, timer = null, idx = 0, S = null, PLAN = [], TOTAL = 0, SHOWN = 0, PAUSED = false;
 
 function fresh() {
   return { nodes: Object.fromEntries(NODES.map(([id]) => [id, { st: "pending", i: 0, n: 0, line: "" }])),
-    claims: 0, assumptions: 0, challenges: 0, tokens: 0, secs: 0, codeFacts: 0, verified: 0, res: {}, waitEl: null, waits: 0 };
+    claims: 0, assumptions: 0, challenges: 0, tokens: 0, secs: 0, codeFacts: 0, verified: 0, res: {}, waitEl: null, waits: 0,
+    painted: {}, active: null };
 }
 function drawFlow() {
+  $("#railDots").innerHTML = NODES.map(([id, t], k) => `<span class="rdot" id="rd-${id}" title="${t}">${k + 1}</span>`).join("");
   $("#flow").innerHTML = NODES.map(([id, t], k) => `<div class="node" id="n-${id}"><div class="nh"><span class="num">${k + 1}</span>${t}<span class="ns"></span></div><div class="nbar"><div class="nfill"></div></div><div class="nl"></div></div>`).join("");
   $("#ctrs").innerHTML = [["claims", "claims"], ["assumptions", "assumptions"], ["challenges", "challenges"], ["tokens", "tokens used"], ["secs", "minutes of real time"]]
     .map(([k, l]) => `<div class="ctr"><div class="v" id="c-${k}">0</div><div class="l">${l}</div></div>`).join("");
 }
+function countTo(id, v) {
+  const el = $("#" + id);
+  if (el.dataset.v === String(v)) return;
+  const from = parseFloat(el.dataset.v), to = parseFloat(v);
+  el.dataset.v = String(v);
+  el.parentElement.classList.remove("bump"); void el.offsetWidth; el.parentElement.classList.add("bump");
+  if (REDUCED || !/^\d+$/.test(String(v)) || isNaN(from) || to <= from) { el.textContent = v; return; }
+  const t0 = performance.now();
+  const step = (now) => { const p = Math.min(1, (now - t0) / 300); el.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3)))); if (p < 1 && el.dataset.v === String(v)) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function announce(step, title, what, cls) {
+  const b = $("#banner");
+  $("#sbStep").textContent = step; $("#sbTitle").textContent = title; $("#sbWhat").textContent = what;
+  b.className = "stagebanner s-" + cls; void b.offsetWidth; b.classList.add("enter");
+}
 function paint() {
+  const order = NODES.map((n) => n[0]);
   for (const [id] of NODES) {
-    const x = S.nodes[id], el = $(`#n-${id}`);
-    el.className = "node " + x.st;
-    el.querySelector(".nfill").style.width = (x.st === "done" ? 100 : x.n ? (100 * x.i) / x.n : x.st === "running" ? 5 : 0) + "%";
+    const x = S.nodes[id], el = $(`#n-${id}`), was = S.painted[id];
+    el.className = "node " + x.st + (was && was !== "done" && x.st === "done" ? " justdone" : "") + (was !== "running" && x.st === "running" ? " justrun" : "");
+    S.painted[id] = x.st;
+    el.querySelector(".nfill").style.transform = `scaleX(${x.st === "done" ? 1 : x.n ? x.i / x.n : x.st === "running" ? 0.04 : 0})`;
     el.querySelector(".ns").textContent = x.st === "done" ? "done" : x.st === "running" ? (x.n ? `${x.i}/${x.n}` : "…") : "";
     el.querySelector(".nl").textContent = x.line;
+    $(`#rd-${id}`).className = "rdot " + x.st;
   }
-  $("#c-claims").textContent = S.claims; $("#c-assumptions").textContent = S.assumptions; $("#c-challenges").textContent = S.challenges;
-  $("#c-tokens").textContent = fmtK(S.tokens); $("#c-secs").textContent = `${Math.floor(S.secs / 60)}:${String(Math.floor(S.secs % 60)).padStart(2, "0")}`;
+  const doneN = order.filter((id) => S.nodes[id].st === "done").length;
+  const run = order.find((id) => S.nodes[id].st === "running");
+  $("#railFill").style.transform = `scaleX(${run ? (order.indexOf(run) + 0.5) / order.length : doneN / order.length})`;
+  const active = run || (doneN === order.length ? "_all" : null);
+  if (active && active !== S.active) {
+    S.active = active;
+    if (active === "_all") announce("Done", "The transfer kit is ready", "Open the files below to see what the run produced.", "done");
+    else { const k = order.indexOf(active); announce(`Step ${k + 1} of ${order.length}`, NODES[k][1], WHAT[active], active); }
+  }
+  countTo("c-claims", S.claims); countTo("c-assumptions", S.assumptions); countTo("c-challenges", S.challenges);
+  countTo("c-tokens", fmtK(S.tokens)); countTo("c-secs", `${Math.floor(S.secs / 60)}:${String(Math.floor(S.secs % 60)).padStart(2, "0")}`);
 }
 function add(html, e) {
   const f = $("#feed"), w = document.createElement("div");
@@ -282,7 +376,7 @@ function apply(e, quiet) {
   if (e.k !== "wait") S.waitEl = null;
   if (e.k === "start") {
     const id = STAGE_NODE[d.stage]; if (id) S.nodes[id].st = "running";
-    if (!quiet) add(`<div class="ev wide"><div class="body"><b>${esc(TITLES[d.stage] || d.stage)}</b><div class="small">${esc(e.m)}</div></div></div>`, e);
+    if (!quiet) add(`<div class="ev wide stage"><div class="body"><b>${esc(TITLES[d.stage] || d.stage)}</b><div class="small">${esc(e.m)}</div></div></div>`, e);
   } else if (e.k === "step") {
     const node = PH[d.phase];
     const order = NODES.map((n) => n[0]);
@@ -319,20 +413,47 @@ function apply(e, quiet) {
     if (!quiet) add(`<div class="ev result wide"><div class="body"><b>What happened · ${esc(TITLES[d.stage] || d.stage)}</b>${esc(e.m)}</div></div>`, e);
   }
 }
-const pace = (e) => ({ start: 900, step: 520, think: 380, wait: 160, result: 1500 }[e.k] || 300);
-function reset() { clearTimeout(timer); idx = 0; S = fresh(); $("#feed").innerHTML = ""; $("#feed").classList.toggle("nothink", !$("#think").checked); paint(); }
+// each event stays long enough to read, plus a share of the real time before the next one (waits feel like waits)
+const words = (x) => String(x || "").split(/\s+/).filter(Boolean).length;
+function readMs(e) {
+  const items = ((e.d || {}).items || []).slice(0, 3);
+  const w = words(e.m) + items.reduce((a, x) => a + words(x.text) + 2, 0);
+  return { start: 3200, result: Math.max(4200, 900 + w * 70), step: Math.max(1500, 700 + w * 55),
+           think: Math.max(1300, 500 + w * 35), wait: 900 }[e.k] || 500;
+}
+function planOf(ev) { return ev.map((e, i) => readMs(e) + Math.min(Math.max(0, ((ev[i + 1] || e).s - e.s)), 40) * 45); }
+const clock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+const speed = () => parseFloat($("#speed").value || "1");
+function progress() {
+  $("#rfill").style.transform = `scaleX(${TOTAL ? SHOWN / TOTAL : 0})`;
+  $("#rtime").textContent = TOTAL ? `replay ${clock(SHOWN * speed())} of ${clock(TOTAL * speed())}` : "";
+}
+function reset() { clearTimeout(timer); idx = 0; SHOWN = 0; PAUSED = false; S = fresh(); drawFlow(); $("#feed").innerHTML = ""; $("#feed").classList.toggle("nothink", !$("#think").checked); paint(); progress(); }
+function next() {
+  if (PAUSED || !RUN) return;
+  if (idx >= RUN.events.length) { $("#pause").hidden = true; return; }
+  const k = idx++, e = RUN.events[k];
+  apply(e, false); paint();
+  SHOWN += PLAN[k]; progress();
+  timer = setTimeout(next, PLAN[k] * speed());
+}
 function play() {
   if (!RUN) return;
-  reset(); $("#play").textContent = "Replay";
-  const next = () => { if (idx >= RUN.events.length) return; const e = RUN.events[idx++]; apply(e, false); paint(); timer = setTimeout(next, pace(e)); };
+  reset(); $("#play").textContent = "Replay from the start";
+  $("#pause").hidden = false; $("#pause").textContent = "Pause";
   next();
+}
+function pause() {
+  PAUSED = !PAUSED;
+  $("#pause").textContent = PAUSED ? "Resume" : "Pause";
+  if (PAUSED) clearTimeout(timer); else next();
 }
 function skip() {
   if (!RUN) return;
   clearTimeout(timer);
   if (idx === 0) reset();
-  while (idx < RUN.events.length) { const e = RUN.events[idx++]; apply(e, !(e.k === "result" || e.k === "start")); }
-  paint(); $("#play").textContent = "Replay";
+  while (idx < RUN.events.length) { const k = idx++, e = RUN.events[k]; SHOWN += PLAN[k]; apply(e, !(e.k === "result" || e.k === "start")); }
+  paint(); progress(); $("#pause").hidden = true; $("#play").textContent = "Replay from the start";
 }
 async function view(file, title) {
   $("#dlgT").textContent = title + " · " + file;
@@ -344,7 +465,8 @@ async function view(file, title) {
 }
 async function init() {
   drawFlow(); S = fresh(); paint();
-  $("#play").onclick = play; $("#skip").onclick = skip;
+  $("#play").onclick = play; $("#skip").onclick = skip; $("#pause").onclick = pause;
+  $("#speed").onchange = progress;
   $("#think").onchange = () => $("#feed").classList.toggle("nothink", !$("#think").checked);
   $("#dlgX").onclick = () => $("#dlg").close();
   $("#kit").innerHTML = KIT.map(([f, t, p]) => `<div class="card"><h3>${t}</h3><p>${p}</p><button class="btn small" data-f="${f}" data-t="${t}">Open the real one</button></div>`).join("");
@@ -353,6 +475,8 @@ async function init() {
   const m = RUN.meta, st = RUN.stats;
   $("#meta").textContent = `${m.paper_chars.toLocaleString()} characters of paper · ${m.code_files} code files · commit ${m.commit} · ${m.keys} free key`;
   const rm = Math.max(1, Math.round(m.minutes)); $("#realMin").textContent = `${rm} minute${rm === 1 ? "" : "s"}`;
+  PLAN = planOf(RUN.events); TOTAL = PLAN.reduce((a, b) => a + b, 0);
+  $("#replayMin").textContent = `${Math.round(TOTAL / 60000)} minutes`; progress();
   $("#tBuild").textContent = `about ${Math.round(st.spent.build_tokens / 10000) * 10}K`;
   $("#tMin").textContent = `about ${Math.round(m.minutes)} minutes`;
   $("#runDate").textContent = m.date;

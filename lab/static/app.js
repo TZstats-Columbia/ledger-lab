@@ -248,27 +248,60 @@ async function openProject(pid, opts = {}) {
 }
 
 // ------------------------------------------------------------------ replaying a saved sample
-const PACE = { stage: 900, step: 650, think: 420, wait: 160, result: 1600, info: 200, warn: 300, error: 300 };
+// How long each event stays before the next one appears: long enough to read it, plus a share of the real
+// time that passed before the next event (so waits feel like waits), at about a fifth of real time overall.
+const words = (x) => String(x || "").split(/\s+/).filter(Boolean).length;
+function readMs(d) {
+  const items = ((d.data || {}).items || []).slice(0, 6);
+  const w = words(d.msg) + items.reduce((a, x) => a + words(x.text) + 2, 0);
+  if (d.kind === "stage") return d.msg.startsWith("▶") ? 3200 : 700;
+  if (d.kind === "result") return Math.max(4200, 900 + w * 70);
+  if (d.kind === "step") return Math.max(1500, 700 + w * 55);
+  if (d.kind === "think") return Math.max(1300, 500 + w * 35);
+  if (d.kind === "wait") return 900;
+  if (d.kind === "warn" || d.kind === "error") return 1800;
+  return 500;
+}
+function paceMs(i) {
+  const d = EVENTS[i], nx = EVENTS[i + 1];
+  const gap = nx ? Math.max(0, (new Date(nx.t) - new Date(d.t)) / 1000) : 0;
+  return readMs(d) + Math.min(gap, 40) * 45;
+}
+const fmtClock = (ms) => { const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 function stopReplay() { if (REPLAY) { clearTimeout(REPLAY.timer); REPLAY = null; } }
 function replayRun() {
   stopReplay();
   LIVE = freshLive(); buildFlow(); buildCounters();
   $("#feed").innerHTML = ""; $("#log").innerHTML = "";
   showTab("activity");
-  $("#now").hidden = false; setNow("Replaying the saved run…");
+  $("#now").hidden = false; $("#replayCtl").hidden = false; setNow("Replaying the saved run…");
   const t0 = EVENTS.length ? new Date(EVENTS[0].t).getTime() : 0;
-  REPLAY = { i: 0, timer: null, t0, secs: 0 };
+  const plan = EVENTS.map((_, i) => paceMs(i));
+  REPLAY = { i: 0, timer: null, t0, secs: 0, plan, total: plan.reduce((a, b) => a + b, 0), shown: 0, paused: false };
   $("#replayBtn").textContent = "Replay from the start";
-  const next = () => {
+  $("#pauseBtn").textContent = "Pause";
+  $("#pauseBtn").onclick = () => {
     if (!REPLAY) return;
+    REPLAY.paused = !REPLAY.paused;
+    $("#pauseBtn").textContent = REPLAY.paused ? "Resume" : "Pause";
+    if (!REPLAY.paused) next();
+    else clearTimeout(REPLAY.timer);
+  };
+  const next = () => {
+    if (!REPLAY || REPLAY.paused) return;
     if (REPLAY.i >= EVENTS.length) {
-      $("#now").hidden = true; REPLAY = null; syncFlowWithState(); updateCounters();
+      $("#now").hidden = true; REPLAY = null; syncFlowWithState(); updateCounters(); paintRail();
       return;
     }
-    const d = EVENTS[REPLAY.i++];
+    const k = REPLAY.i++;
+    const d = EVENTS[k];
     REPLAY.secs = (new Date(d.t).getTime() - t0) / 1000;
     rawLine(d); handle(d); updateCounters();
-    REPLAY.timer = setTimeout(next, PACE[d.kind] ?? 120);
+    REPLAY.shown += REPLAY.plan[k];
+    const speed = parseFloat($("#speedSel")?.value || "1");
+    $("#rFill").style.transform = `scaleX(${REPLAY.shown / REPLAY.total})`;
+    $("#rTime").textContent = `replay ${fmtClock(REPLAY.shown * speed)} of ${fmtClock(REPLAY.total * speed)}`;
+    REPLAY.timer = setTimeout(next, REPLAY.plan[k] * speed);
   };
   next();
 }
@@ -323,26 +356,64 @@ function renderHeader() {
 function buildFlow() {
   $("#flow").innerHTML = NODES.map((n, k) => `
     <div class="node pending" id="node-${n.id}">
-      <div class="nh"><span class="num">${k + 1}</span><span class="nt">${n.title}</span><span class="ns"></span></div>
+      <div class="nh"><span class="num" data-n="${k + 1}">${k + 1}</span><span class="nt">${n.title}</span><span class="ns"></span></div>
       <div class="nw">${n.what}</div>
-      <div class="nbar"><div class="nfill" style="width:0%"></div></div>
+      <div class="nbar"><div class="nfill"></div></div>
       <div class="nl muted small"></div>
     </div>${k < NODES.length - 1 ? '<div class="link"><span></span></div>' : ""}`).join("");
+  $("#railDots").innerHTML = NODES.map((n, k) => `<span class="rdot" id="rdot-${n.id}" title="${n.title}">${k + 1}</span>`).join("");
+  LIVE.painted = {}; LIVE.active = null;
+  paintRail();
+}
+
+// the rail across the top fills to the active step; the banner under it names the step and says what it does
+function paintRail() {
+  const order = NODES.map((n) => n.id);
+  const doneN = order.filter((id) => ["done", "skipped"].includes(LIVE.nodes[id].status)).length;
+  const run = order.find((id) => LIVE.nodes[id].status === "running");
+  const frac = run ? (order.indexOf(run) + 0.5) / order.length : doneN / order.length;
+  const f = $("#railFill");
+  if (f) f.style.transform = `scaleX(${Math.min(1, frac)})`;
+  order.forEach((id) => {
+    const d = $(`#rdot-${id}`);
+    if (d) d.className = "rdot " + LIVE.nodes[id].status;
+  });
+  const all = doneN === order.length;
+  const active = run || (all ? "_all" : null);
+  if (active && active !== LIVE.active) {
+    LIVE.active = active;
+    if (active === "_all") announce("Done", "The transfer kit is ready", "Read the transfer card and the reuse checklist in their tabs, or download the whole kit.", "done");
+    else {
+      const k = order.indexOf(active), n = NODES[k];
+      announce(`Step ${k + 1} of ${order.length}`, n.title, n.what, n.id);
+    }
+  }
+}
+function announce(step, title, what, cls) {
+  const b = $("#stageBanner");
+  if (!b) return;
+  $("#sbStep").textContent = step; $("#sbTitle").textContent = title; $("#sbWhat").textContent = what;
+  b.className = "stagebanner s-" + cls;
+  void b.offsetWidth;
+  b.classList.add("enter");
 }
 
 function paintNode(id) {
   const x = LIVE.nodes[id], el = $(`#node-${id}`);
   if (!el) return;
-  el.className = "node " + x.status;
-  const pct = x.status === "done" ? 100 : x.n ? Math.round((100 * x.i) / x.n) : x.status === "running" ? 6 : 0;
-  $(".nfill", el).style.width = pct + "%";
+  const was = (LIVE.painted || {})[id];
+  el.className = "node " + x.status + (was && was !== "done" && x.status === "done" ? " justdone" : "")
+    + (was !== "running" && x.status === "running" ? " justrun" : "");
+  (LIVE.painted = LIVE.painted || {})[id] = x.status;
+  const frac = x.status === "done" ? 1 : x.n ? x.i / x.n : x.status === "running" ? 0.04 : 0;
+  $(".nfill", el).style.transform = `scaleX(${frac})`;
   $(".ns", el).textContent = { pending: "", running: x.n ? `${x.i}/${x.n}` : "working", done: "done", skipped: "skipped",
     error: "error", paused: "paused", stopped: "stopped" }[x.status] || "";
   $(".nl", el).textContent = x.line || "";
   const link = el.previousElementSibling;
   if (link && link.classList.contains("link")) link.classList.toggle("on", x.status !== "pending");
 }
-const paintFlow = () => NODES.forEach((n) => paintNode(n.id));
+const paintFlow = () => { NODES.forEach((n) => paintNode(n.id)); paintRail(); };
 
 function setNode(id, patch) {
   Object.assign(LIVE.nodes[id], patch);
@@ -372,9 +443,22 @@ const COUNTERS = [
 function buildCounters() {
   $("#counters").innerHTML = COUNTERS.map(([k, l]) => `<div class="ctr" id="ctr-${k}"><div class="v">0</div><div class="l">${l}</div></div>`).join("");
 }
+const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function setCtr(k, v) {
   const el = $(`#ctr-${k} .v`);
-  if (el && el.textContent !== String(v)) { el.textContent = v; el.parentElement.classList.remove("bump"); void el.offsetWidth; el.parentElement.classList.add("bump"); }
+  if (!el || el.dataset.v === String(v)) return;
+  const from = parseFloat(el.dataset.v), to = parseFloat(v);
+  el.dataset.v = String(v);
+  el.parentElement.classList.remove("bump"); void el.offsetWidth; el.parentElement.classList.add("bump");
+  // plain integers count up over 300 ms; anything else (12.3K, 1/3, 4:05) is set directly
+  if (REDUCED || !/^\d+$/.test(String(v)) || isNaN(from) || to <= from) { el.textContent = v; return; }
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / 300);
+    el.textContent = String(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
+    if (p < 1 && el.dataset.v === String(v)) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 function updateCounters() {
   // while a saved run replays, count from the replayed events, not from the finished ledger
@@ -418,6 +502,7 @@ function startEvents() {
     if (wasRunning !== null && wasRunning !== d.running) { refresh(); loadProjects(); }
     if (d.running) refreshCost();
     $("#now").hidden = !d.running;
+    if ($("#replayCtl")) $("#replayCtl").hidden = true;
     wasRunning = d.running;
   });
 }
@@ -502,8 +587,7 @@ function handle(d) {
       }
       if (node === "package") patch.line = data.phase === "kit" ? "kit ready" : "writing the transfer card";
       setNode(node, patch);
-      paintNode(node);
-      NODES.forEach((n) => paintNode(n.id));
+      paintFlow();
       updateCounters();
       setNow(d.msg.charAt(0).toUpperCase() + d.msg.slice(1), data.where);
     }
@@ -578,7 +662,11 @@ function addFeed(html, d) {
 
 function setNow(text, where) {
   const el = $("#nowText");
-  if (el) el.textContent = text + (where ? ` (${where})` : "");
+  if (!el) return;
+  const v = text + (where ? ` (${where})` : "");
+  if (el.textContent === v) return;
+  el.textContent = v;
+  el.classList.remove("swap"); void el.offsetWidth; el.classList.add("swap");
 }
 
 // ------------------------------------------------------------------ running
