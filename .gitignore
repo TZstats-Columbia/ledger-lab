@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+# written per Codespace by scripts/codespace_welcome.sh
+START_HERE.md

@@ -1,5 +1,7 @@
 # Ledger Lab
 
+> **Just opened a Codespace?** If VS Code asks whether you trust the authors of the files, click **Trust Folder & Continue**. A start page with your app link then opens next to this one.
+
 Give it a paper and its code. Ledger Lab builds a **verified claim ledger** with agents running on [Groq](https://console.groq.com), then **tests whether the ledger is any good** with the protocol from *Answering to Two Parties* (Study 1), then lets you **try the method on your own problem**.
 
 Everything runs in your own Codespace or on your laptop. Your Groq key stays in your browser tab and in memory during a run. It is never written to disk.

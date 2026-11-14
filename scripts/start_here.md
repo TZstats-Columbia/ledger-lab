@@ -1,10 +1,12 @@
 # Welcome to Ledger Lab
 
-**The app opens by itself** in a tab next to this page, about a minute after the Codespace starts. You don't need to touch any code.
+## [Open Ledger Lab]({{APP_URL}})
 
-- If VS Code asks whether you trust the authors of the files in this folder, click **Trust Folder & Continue**.
-- For the app in a full browser tab, click the **Ledger Lab** link printed in the terminal below.
-- If the app tab didn't open, open the **Ports** tab next to the terminal and click the globe icon next to port 8000.
+Click the link above. The app opens in a new browser tab. You don't need to touch any code.
+
+- If the new tab shows an error, the app is still starting. Wait a few seconds and reload it.
+- The same link is printed in the terminal below, and VS Code may also show an **Open in Browser** button in the corner.
+- Keep the port private. Don't click **Make Public**: anyone with a public link could use your Groq key.
 
 ## Then, in the app
 
