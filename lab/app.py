@@ -85,10 +85,11 @@ async def api_check_key(request: Request, x_groq_key: str | None = Header(None))
 
 
 @app.get("/api/quota")
-def quota():
-    """Today's Groq budget per model: tokens this app used (Groq sends no tokens-per-day header), plus what the
-    latest rate-limit headers said about the minute window and requests per day."""
-    return quota_report()
+def quota(x_groq_key: str | None = Header(None)):
+    """Today's Groq budget per model for the keys in use (the page's, else .env's): tokens this app used (Groq
+    sends no tokens-per-day header), plus what the latest rate-limit headers said about the minute window."""
+    keys = split_keys((x_groq_key or "").strip() or _env_keys())
+    return quota_report(keys or None)
 
 
 @app.get("/api/projects")

@@ -178,14 +178,16 @@ def persist_block(lane: str, until: float):
         save_quota(q)
 
 
-def quota_report() -> dict:
-    """Per model, summed over the keys seen today: tokens this app used, the daily budget, and what Groq's
-    latest headers said about the minute window and the requests left today."""
+def quota_report(keys: list[str] | None = None) -> dict:
+    """Per model, summed over the given keys (or every key seen today): tokens this app used, the daily budget,
+    and what Groq's latest headers said about the minute window and the requests left today."""
     q = load_quota()
     out = {"date": q["date"], "models": {}}
     now = time.time()
+    ids = {key_id(k) for k in keys} if keys else None
     for m in PRICES:
-        lanes = sorted({ln for ln in list(q["headers"]) + list(q["lanes"]) if ln.endswith("|" + m)})
+        lanes = sorted({ln for ln in list(q["headers"]) + list(q["lanes"]) if ln.endswith("|" + m)
+                        and (ids is None or ln.split("|", 1)[0] in ids)})
         if not lanes:
             out["models"][m] = {"used_today": 0, "requests_today": 0, "daily_budget": FREE_TPD, "tpm": None,
                                 "tpm_left": None, "rpd": None, "rpd_left": None, "rpd_reset_s": None,
@@ -208,7 +210,7 @@ def quota_report() -> dict:
                 resets.append(_secs(h.get("x-ratelimit-reset-requests")))
         blocked = max([q["blocked"].get(ln, 0) - now for ln in lanes] + [0])
         out["models"][m] = {
-            "used_today": q["tokens"].get(m, 0), "requests_today": q["requests"].get(m, 0),
+            "used_today": sum(q["lanes"].get(ln, 0) for ln in lanes), "requests_today": q["requests"].get(m, 0),
             "daily_budget": FREE_TPD * len(lanes) if free else None, "keys": len(lanes),
             "tpm": int(tpm), "tpm_left": int(tpm_left), "rpd": int(rpd) or None, "rpd_left": int(rpd_left) if rpd else None,
             "rpd_reset_s": min(resets) if resets else None, "seen_s_ago": round(min(ages)) if ages else None,
