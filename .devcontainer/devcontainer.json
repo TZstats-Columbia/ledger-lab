@@ -2,13 +2,14 @@
   "name": "Ledger Lab",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "postCreateCommand": "sudo apt-get update && sudo apt-get install -y poppler-utils && pip install -r requirements.txt",
-  "postStartCommand": "nohup bash -c 'HOST=0.0.0.0 python lab/app.py > /tmp/ledger-lab.log 2>&1 &'",
+  "postStartCommand": "nohup bash -c 'HOST=0.0.0.0 python lab/app.py > /tmp/ledger-lab.log 2>&1 &' > /dev/null 2>&1",
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": { "label": "Ledger Lab", "onAutoForward": "openBrowser" }
   },
   "secrets": {
-    "GROQ_API_KEY": { "description": "Optional: your Groq API key (console.groq.com/keys). You can paste it in the page instead." }
+    "GROQ_API_KEY": { "description": "Optional: your Groq API key (console.groq.com/keys). You can paste it in the page instead." },
+    "GROQ_API_KEY_2": { "description": "Optional: a key from a second Groq organisation; it doubles the free daily budget." }
   },
   "customizations": { "codespaces": { "openFiles": ["README.md"] } }
 }

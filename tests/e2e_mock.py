@@ -1,11 +1,12 @@
 """End-to-end drive of Ledger Lab against the mock Groq server (no key, no cost).
 
     python tests/mock_groq.py 8765 &
-    GROQ_BASE_URL=http://127.0.0.1:8765/openai/v1 PORT=8011 python lab/app.py &
+    LEDGER_LAB_WORKSPACES=/tmp/ll-mock GROQ_BASE_URL=http://127.0.0.1:8765/openai/v1 PORT=8011 python lab/app.py &
     python tests/e2e_mock.py http://127.0.0.1:8011 http://127.0.0.1:8765
 """
 import io
 import json
+import os
 import sys
 import time
 import zipfile
@@ -15,7 +16,7 @@ import requests
 
 APP = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8011"
 MOCK = sys.argv[2] if len(sys.argv) > 2 else "http://127.0.0.1:8765"
-H = {"X-Groq-Key": "gsk_mock_not_real"}
+H = {"X-Groq-Key": os.environ.get("E2E_KEYS", "gsk_mock_not_real")}   # E2E_KEYS="gsk_a,gsk_b" tests two keys
 
 doc = fitz.open()
 for i in range(3):

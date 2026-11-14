@@ -4,7 +4,8 @@
     python lab/app.py                 # then open http://127.0.0.1:8000
 
 The Groq key is sent by the browser with each request that needs it and kept in memory only for the run
-in progress. It is never written to disk. If .env holds GROQ_API_KEY, that is used when the page sends none.
+in progress. It is never written to disk. If .env holds GROQ_API_KEY (and optionally GROQ_API_KEY_2 and so on,
+for keys from other Groq organisations), those are used when the page sends none.
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from sse_starlette.sse import EventSourceResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline as P  # noqa: E402
-from groq_client import PRICES, check_key, quota_report  # noqa: E402
+from groq_client import PRICES, check_key, quota_report, split_keys  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = Path(__file__).resolve().parent / "static"
@@ -44,8 +45,14 @@ def _load_dotenv():
 _load_dotenv()
 
 
+def _env_keys() -> str:
+    """GROQ_API_KEY, then GROQ_API_KEY_2 ... GROQ_API_KEY_9, then GROQ_API_KEYS (comma-separated)."""
+    names = ["GROQ_API_KEY"] + [f"GROQ_API_KEY_{i}" for i in range(2, 10)] + ["GROQ_API_KEYS"]
+    return ",".join(os.environ[n] for n in names if os.environ.get(n, "").strip())
+
+
 def _key(header: str | None) -> str:
-    k = (header or "").strip() or os.environ.get("GROQ_API_KEY", "")
+    k = (header or "").strip() or _env_keys()
     if not k:
         raise HTTPException(400, "No Groq key. Paste it in the box at the top of the page.")
     return k
@@ -66,7 +73,7 @@ def index():
 @app.get("/api/config")
 def config():
     return {"models": list(PRICES), "default_model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"),
-            "key_in_env": bool(os.environ.get("GROQ_API_KEY")), "arms": P.ARMS, "stages": P.STAGES,
+            "key_in_env": bool(_env_keys()), "keys_in_env": len(split_keys(_env_keys())), "arms": P.ARMS, "stages": P.STAGES,
             "stage_titles": P.STAGE_TITLES, "build_stages": P.BUILD_STAGES, "eval_stages": P.EVAL_STAGES,
             "categories": P.CATEGORIES}
 
@@ -78,10 +85,11 @@ async def api_check_key(request: Request, x_groq_key: str | None = Header(None))
 
 
 @app.get("/api/quota")
-def quota():
-    """Today's Groq budget per model: tokens this app used (Groq sends no tokens-per-day header), plus what the
-    latest rate-limit headers said about the minute window and requests per day."""
-    return quota_report()
+def quota(x_groq_key: str | None = Header(None)):
+    """Today's Groq budget per model for the keys in use (the page's, else .env's): tokens this app used (Groq
+    sends no tokens-per-day header), plus what the latest rate-limit headers said about the minute window."""
+    keys = split_keys((x_groq_key or "").strip() or _env_keys())
+    return quota_report(keys or None)
 
 
 @app.get("/api/projects")
@@ -135,6 +143,18 @@ async def run(pid: str, request: Request, x_groq_key: str | None = Header(None))
     RUNNERS[pid] = r
     r.start()
     return {"started": stages}
+
+
+@app.post("/api/projects/{pid}/plan")
+async def plan(pid: str, request: Request, x_groq_key: str | None = Header(None)):
+    """Tokens the given stages should need on the free plan, against what the keys have left today."""
+    p = _project(pid)
+    body = await request.json()
+    stages = [s for s in body.get("stages", []) if s in P.STAGES]
+    models = body.get("router_models") or list(PRICES)
+    est = P.estimate_run(p, stages, body.get("options") or {})
+    cap = P.capacity_today(_key(x_groq_key), [m for m in models if m in PRICES])
+    return {"estimate": est, "capacity": cap, "fits": est["total"] <= cap["left"]}
 
 
 @app.post("/api/projects/{pid}/stop")

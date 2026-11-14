@@ -51,7 +51,9 @@ function keyPill(text, cls) {
   const p = $("#keyStatus");
   if (text) { p.textContent = text; p.className = "pill " + cls; return; }
   const has = $("#key").value.trim() || CFG.key_in_env;
-  p.textContent = has ? ($("#key").value.trim() ? "key entered" : "key from .env") : "no key";
+  const n = $("#key").value.trim().split(/[\s,;]+/).filter(Boolean).length;
+  p.textContent = has ? (n ? (n > 1 ? `${n} keys entered` : "key entered")
+    : (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from .env` : "key from .env")) : "no key";
   p.className = "pill " + (has ? "muted" : "warn");
 }
 
@@ -62,7 +64,8 @@ async function checkKey() {
     if (!keyInfo.ok) return keyPill("key rejected", "bad");
     const tpm = keyInfo.tpm ? `${(keyInfo.tpm / 1000).toFixed(0)}K tokens/min` : "limit unknown";
     if (!keyInfo.model_available) return keyPill(`model not on this key`, "bad");
-    keyPill(keyInfo.free_tier_likely ? `free plan (${tpm}): lean mode` : `OK · ${tpm}`, keyInfo.free_tier_likely ? "warn" : "ok");
+    const nk = keyInfo.keys > 1 ? ` · ${keyInfo.keys} keys` : "";
+    keyPill(keyInfo.free_tier_likely ? `free plan (${tpm}${nk}): lean mode` : `OK · ${tpm}${nk}`, keyInfo.free_tier_likely ? "warn" : "ok");
   } catch (e) { keyPill(e.message.slice(0, 60), "bad"); }
   renderQuota(); leanArms();
 }
@@ -87,7 +90,7 @@ async function renderQuota() {
     const cls = frac < 0.15 ? "low" : frac < 0.4 ? "mid" : "";
     const reset = m.rpd_reset_s ? ` · resets in ${m.rpd_reset_s > 3600 ? (m.rpd_reset_s / 3600).toFixed(1) + " h" : Math.round(m.rpd_reset_s / 60) + " min"}` : "";
     return `<div class="qm" title="Daily tokens are counted by Ledger Lab (Groq sends no daily-token header); use of the same key elsewhere is not included.">
-      <div class="qn"><span>${esc(short)}</span><span>${fmtK(left)} left</span></div>
+      <div class="qn"><span>${esc(short)}${m.keys > 1 ? ` <span class="muted">× ${m.keys} keys</span>` : ""}</span><span>${m.blocked_s > 0 ? "resting" : fmtK(left) + " left"}</span></div>
       <div class="qtrack"><div class="qfill ${cls}" style="width:${(100 * frac).toFixed(1)}%"></div></div>
       <div class="qsub"><span>${fmtK(m.used_today)} / ${fmtK(m.daily_budget)} today</span>
         <span>${m.rpd_left != null ? m.rpd_left + " req left" : ""}</span></div>
@@ -213,8 +216,17 @@ async function runGroup(g) {
 
 async function run(stages) {
   if (!$("#key").value.trim() && !CFG.key_in_env) return alert("Paste your Groq key at the top first.");
+  const opts = options();
+  if (opts.lean !== false) {
+    try {
+      const pl = await api(`/api/projects/${CUR}/plan`, { method: "POST", json: { stages, options: opts, router_models: opts.router_models } });
+      if (!pl.fits && !confirm(`This needs about ${fmtK(pl.estimate.total)} tokens, but your key${pl.capacity.keys > 1 ? "s have" : " has"} about ` +
+        `${fmtK(pl.capacity.left)} left today on the free plan.\n\nIt will pause when the budget runs out and resume where it stopped ` +
+        `after the daily reset. A second key from another Groq organisation doubles the budget (paste both, separated by a comma).\n\nStart anyway?`)) return;
+    } catch { /* the plan is advice only */ }
+  }
   try {
-    await api(`/api/projects/${CUR}/run`, { method: "POST", json: { stages, model: $("#model").value, options: options() } });
+    await api(`/api/projects/${CUR}/run`, { method: "POST", json: { stages, model: $("#model").value, options: opts } });
     showTab("log"); setTimeout(refresh, 600);
   } catch (e) { alert(e.message); }
 }
