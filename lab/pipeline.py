@@ -31,8 +31,8 @@ import requests
 import yaml
 
 from agent import run_agent
-from groq_client import (FREE_TPD, PRICES, Cancelled, Groq, GroqError, QuotaPaused, Router, Usage, check_key,
-                         lane_name, load_quota, split_keys)
+from groq_client import (FREE_TPD, PRICES, Cancelled, Groq, GroqError, ModelOut, QuotaPaused, Router, Usage,
+                         check_key, lane_name, load_quota, split_keys)
 from tools import FRAMEWORK, ROOT, SKILL_DIR, Toolbox, _fn, validate
 
 WEB = Path(__file__).resolve().parent
@@ -44,7 +44,7 @@ BUILD_STAGES = ["extract", "challenge", "adjudicate", "render"]
 EVAL_STAGES = ["questions", "answer", "grade"]
 STAGES = BUILD_STAGES + EVAL_STAGES
 STAGE_TITLES = {
-    "extract": "Extract and check", "challenge": "Adversary", "adjudicate": "Adjudicate", "render": "Packet",
+    "extract": "Read and check", "challenge": "Attack", "adjudicate": "Settle", "render": "Package the kit",
     "questions": "Write the test", "answer": "Arms answer", "grade": "Blind grading",
 }
 ARMS = {
@@ -99,9 +99,12 @@ class Project:
         st["stages"].setdefault(stage, {}).update(kw)
         self.save(st)
 
-    def event(self, kind: str, msg: str):
+    def event(self, kind: str, msg: str, **data):
+        rec = {"t": now(), "kind": kind, "msg": msg}
+        if data:
+            rec["data"] = data
         with open(self.root / "events.jsonl", "a", encoding="utf-8") as f:
-            f.write(json.dumps({"t": now(), "kind": kind, "msg": msg}, ensure_ascii=False) + "\n")
+            f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
 
     def events(self, offset=0):
         p = self.root / "events.jsonl"
@@ -117,9 +120,67 @@ def list_projects():
     for d in sorted(WORKSPACES.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if (d / "project.json").exists():
             st = json.loads((d / "project.json").read_text(encoding="utf-8"))
-            out.append({"id": d.name, "name": st.get("name"), "created": st.get("created"),
+            out.append({"id": d.name, "name": st.get("name"), "created": st.get("created"), "sample": bool(st.get("sample")),
                         "stages": {k: v.get("status") for k, v in st.get("stages", {}).items()}})
     return out
+
+
+# =============================================================================== saved sample runs
+SAMPLES = ROOT / "samples"
+SAMPLE_SKIP = ("source", "arms", "eval", "logs")
+
+
+def list_samples() -> list[dict]:
+    """Finished builds shipped with the app (samples/<name>/), openable without a key."""
+    out = []
+    for d in sorted(SAMPLES.iterdir()) if SAMPLES.exists() else []:
+        if (d / "project.json").exists():
+            st = json.loads((d / "project.json").read_text(encoding="utf-8"))
+            h = st.get("sample_summary") or {}
+            out.append({"name": d.name, "title": st.get("name"), "paper_url": st.get("paper_url"),
+                        "code_url": st.get("code_url"), "summary": h})
+    return out
+
+
+def open_sample(name: str) -> Project:
+    """Copy a sample into workspaces as a new, read-only project; its events replay the build in the live view."""
+    src = SAMPLES / name
+    if not (src / "project.json").exists() or "/" in name or name.startswith("."):
+        raise ValueError(f"no sample called {name!r}")
+    pid = f"sample-{name}-{uuid.uuid4().hex[:4]}"
+    shutil.copytree(src, WORKSPACES / pid)
+    p = Project(pid)
+    p.update(running=False, sample=True)
+    return p
+
+
+def save_sample(p: Project, name: str) -> Path:
+    """Package a finished build as samples/<name>/: state, events and outputs; never the source or the evaluation."""
+    dest = SAMPLES / name
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    st = p.state()
+    s = run_stats(p)
+    st.update(running=False, sample=True, sample_stats_input=s["input"],
+              sample_summary={"claims": (s["ledger"] or {}).get("claims"), "assumptions": (s["ledger"] or {}).get("assumptions"),
+                              "challenges": (s["ledger"] or {}).get("challenges"),
+                              "established_pct": round(100 * ((s["ledger"] or {}).get("established_share") or 0)),
+                              "compression": s["compression"].get("digest_vs_source"),
+                              "build_tokens": s["spent"]["build_tokens"],
+                              "minutes": round(sum((st["stages"].get(x) or {}).get("minutes") or 0 for x in BUILD_STAGES), 1)})
+    for k in ("questions_locked", "eval_batch_models", "plan"):
+        st.pop(k, None)
+    for k in EVAL_STAGES:
+        st["stages"].pop(k, None)
+    (dest / "project.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
+    evs = [json.loads(x) for x in (p.root / "events.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    first = max((i for i, e in enumerate(evs) if e["kind"] == "stage" and e["msg"].startswith("▶ " + STAGE_TITLES["extract"])),
+                default=0)
+    keep = [e for e in evs[max(0, first - 3):] if e["kind"] != "debug"]
+    (dest / "events.jsonl").write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
+    shutil.copytree(p.k, dest / K, ignore=shutil.ignore_patterns("_*.json", "__pycache__", "*.pyc"))
+    return dest
 
 
 # =============================================================================== ingest
@@ -350,6 +411,7 @@ class Runner(threading.Thread):
         self.lean = options.get("lean")
         self.client = self.eval_client = None
         self.eval_models = [model]
+        self.batch_map: dict[int, str] = {}
         self._batch_clients = {}
 
     def _make_clients(self):
@@ -375,22 +437,41 @@ class Runner(threading.Thread):
                                     router=Router([self.model], log=self.log), max_tokens=4000)
             pinned = self.options.get("eval_rotation") == "pinned"
             self.eval_models = [self.model] if pinned else models
-            self.log("info", f"lean mode (free plan), {nkeys} key{'s' if nkeys > 1 else ''}: the build alternates "
-                             f"across {', '.join(models)}; "
-                             + (f"answers pinned to {self.model}" if pinned else
-                                "each question batch is answered by one model, the same in every arm")
-                             + f"; grading pinned to {self.model}")
+            self.log("info", f"lean mode (free plan), {nkeys} key{'s' if nkeys > 1 else ''}: requests alternate "
+                             f"across {', '.join(models)}"
+                             + ("" if not any(s in self.stages for s in EVAL_STAGES) else
+                                (f"; answers pinned to {self.model}" if pinned else
+                                 "; in the test, each question batch is answered by one model, the same in every arm, "
+                                 "and the grader is the model with the most budget left")))
         else:
             self.client = self.eval_client = Groq(self.key, self.model, self.usage, self.cancel, log=self.log)
+
+    def headroom(self, m: str) -> int:
+        """Tokens this model has left today across the keys (this app's own count; blocked lanes count as 0)."""
+        q = load_quota()
+        left = 0
+        for k in split_keys(self.key):
+            ln = lane_name(k, m)
+            if q["blocked"].get(ln, 0) > time.time():
+                continue
+            left += max(0, FREE_TPD - 10_000 - q["lanes"].get(ln, 0))
+        return left
+
+    def _eval_pool(self, need: int) -> list[str]:
+        """Models for the evaluation, most budget first; those with less than `need` tokens left are skipped
+        (a model the build used up would otherwise make the test wait for the daily reset)."""
+        ms = sorted(self.eval_models, key=lambda m: -self.headroom(m))
+        ok = [m for m in ms if self.headroom(m) >= need]
+        return ok or ms[:1]
 
     def _batch_client(self, bi: int, label: str):
         """Lean evaluation: batch `bi` always goes to the same model, whatever the arm, so arms stay comparable."""
         if not self.lean:
             return self._labelled(label)
-        m = self.eval_models[bi % len(self.eval_models)]
+        m = self.batch_map.get(bi) or self.eval_models[bi % len(self.eval_models)]
         if m not in self._batch_clients:
             self._batch_clients[m] = Groq(self.key, m, self.usage, self.cancel, log=self.log,
-                                          router=Router([m], log=self.log), max_tokens=4000)
+                                          router=Router([m], log=self.log), max_tokens=4000, fail_fast_daily=True)
         return self._labelled(label, self._batch_clients[m])
 
     def _plan(self):
@@ -398,6 +479,8 @@ class Runner(threading.Thread):
         if not self.lean:
             return
         est = estimate_run(self.p, self.stages, self.options, lean=True)
+        if not est["total"]:
+            return
         cap = capacity_today(self.key, self.client.router.models)
         line = (f"plan: about {est['total'] // 1000}K tokens for " + ", ".join(
             f"{STAGE_TITLES[s].lower()} {v // 1000}K" for s, v in est["stages"].items() if v)
@@ -412,6 +495,50 @@ class Runner(threading.Thread):
 
     def log(self, kind, msg):
         self.p.event(kind, msg)
+
+    # ---- structured events for the live view ---------------------------------------
+    def step(self, stage: str, phase: str, msg: str, i: int | None = None, n: int | None = None,
+             items: list | None = None, **extra):
+        """One unit of work finished (a part of the paper read, a group attacked ...), with what it produced."""
+        data = {"stage": stage, "phase": phase, **extra}
+        if i is not None:
+            data.update(i=i, n=n)
+        if items:
+            data["items"] = items[:6]
+            data["more"] = max(0, len(items) - 6)
+        self.p.event("step", msg, **data)
+
+    def think(self, m: dict | None, what: str = ""):
+        """Show the start of the model's own reasoning for a call, when Groq returns it (gpt-oss does)."""
+        r = (m or {}).get("reasoning") or ""
+        if isinstance(r, str) and r.strip():
+            txt = " ".join(r.split())
+            self.p.event("think", txt[:360] + ("…" if len(txt) > 360 else ""), model=(m or {}).get("_model", ""),
+                         what=what)
+
+    def _items(self) -> dict:
+        f = self.p.k / "ledger.yaml"
+        L = (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.exists() else {}
+        return {(sec, x.get("id")): x for sec in ("assumptions", "claims", "challenges", "author_questions")
+                for x in L.get(sec) or [] if isinstance(x, dict)}
+
+    def _changes(self, before: dict) -> list[dict]:
+        """What a step added or changed in the ledger, briefly, for the activity feed."""
+        out = []
+        for (sec, iid), x in self._items().items():
+            old = before.get((sec, iid))
+            if old is None:
+                change = "new"
+            elif sec == "claims" and old.get("status") != x.get("status"):
+                change = f"{old.get('status')} → {x.get('status')}"
+            elif sec == "claims" and old.get("text") != x.get("text"):
+                change = "narrowed"
+            else:
+                continue
+            out.append({"sec": sec[:-1] if sec.endswith("s") else sec, "id": iid, "status": x.get("status")
+                        or x.get("resolution") or x.get("priority"), "change": change,
+                        "text": str(x.get("text") or x.get("argument") or x.get("question") or "")[:180]})
+        return out
 
     def _save_usage(self):
         self.p.update(usage=self.usage.snapshot())
@@ -446,6 +573,12 @@ class Runner(threading.Thread):
                     self.p.set_stage(s, status="done", ended=now(), minutes=round((time.time() - t0) / 60, 1),
                                      summary=summary, was_paused=False)
                     self.log("stage", f"✓ {STAGE_TITLES[s]}: {summary}")
+                    try:
+                        story = stage_story(self.p, s)
+                        if story:
+                            self.p.event("result", story["text"], stage=s, numbers=story.get("numbers", {}))
+                    except Exception:  # noqa: BLE001  (the story is a nicety; never fail a stage for it)
+                        pass
                 except Cancelled:
                     self.p.set_stage(s, status="stopped", ended=now())
                     self.log("warn", f"stopped during {STAGE_TITLES[s]}")
@@ -605,6 +738,7 @@ class Runner(threading.Thread):
             msgs = base
             backup = f.read_text(encoding="utf-8")
             note, got = "", {}
+            before = self._items()
             for attempt in range(3):
                 try:
                     m = self.client.chat(msgs, label="extract", max_tokens=2500, effort="low", json_mode=True)
@@ -613,6 +747,7 @@ class Runner(threading.Thread):
                 except GroqError as e:                       # e.g. a repair turn that grew too large: skip the part
                     note = f"Groq refused the request ({str(e)[:120]})"
                     break
+                self.think(m, f"paper part {i + 1}")
                 text = (m.get("content") or "").strip()
                 got = _json_obj(text)
                 # a repair turn is always base + the last reply (cut) + the feedback, so it never grows
@@ -653,8 +788,13 @@ class Runner(threading.Thread):
             prog["done"].append(i)
             prog_f.write_text(json.dumps(prog))
             L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-            self.log("info", f"paper part {i + 1}/{len(parts)} read: ledger has {len(L.get('assumptions') or [])} "
-                             f"assumptions, {len(L.get('claims') or [])} claims")
+            ch = self._changes(before)
+            na, nc = len(L.get("assumptions") or []), len(L.get("claims") or [])
+            n_a, n_c = sum(1 for x in ch if x["sec"] == "assumption"), sum(1 for x in ch if x["sec"] == "claim")
+            self.step("extract", "paper", f"paper part {i + 1}/{len(parts)} read: "
+                      + (f"{_n(n_a, 'assumption')} and {_n(n_c, 'claim')} added" if ch else "nothing new")
+                      + f" (ledger: {na} assumptions, {nc} claims)", i + 1, len(parts), ch,
+                      claims=nc, assumptions=na, where=f"characters {a:,}-{b:,}")
             self._save_usage()
         L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
         return f"{len(L.get('claims') or [])} claims and {len(L.get('assumptions') or [])} assumptions from the text"
@@ -723,6 +863,7 @@ class Runner(threading.Thread):
             except GroqError as e:
                 self.log("warn", f"{label}: Groq refused a request ({str(e)[:120]}); skipping this group")
                 return {}
+            self.think(m, label)
             text = (m.get("content") or "").strip()
             got = _json_obj(text)
             if got:
@@ -839,6 +980,7 @@ class Runner(threading.Thread):
                    "with id ending -CODE that states what the code does and names the paper claim in its text. "
                    "Skip trivial plumbing (imports, argument parsing, plotting style).\n\n"
                    f"--- source/code/{rel} ---\n{text}")
+            before = self._items()
             got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}], "extract")
             got["claims"] = (got.get("claims") or [])[:per]
             n_kept = self._merge(box, got, ("claims",), "code pass")
@@ -846,7 +988,11 @@ class Runner(threading.Thread):
             prog["kept"] = prog.get("kept", 0) + n_kept
             prog["done"].append(key)
             prog_f.write_text(json.dumps(prog))
-            self.log("info", f"code part {i + 1}/{len(parts)} ({rel} L{a}-L{b}) read")
+            ch = self._changes(before)
+            nc = len((yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}).get("claims") or [])
+            self.step("extract", "code", f"code part {i + 1}/{len(parts)} ({rel} L{a}-L{b}) read: "
+                      + (f"{_n(len(ch), 'code fact')} added" if ch else "nothing new"), i + 1, len(parts), ch,
+                      claims=nc, where=f"{rel} lines {a}-{b}")
             self._save_usage()
         return f"{kept} code claims from {len(files)} files"
 
@@ -879,9 +1025,12 @@ class Runner(threading.Thread):
                      "below say. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
                      + "\n\n# Functions in the code\n" + "\n".join(sigs)[:2600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out, best = base, "", None
+            self.step("extract", "checks", f"writing a check script for {len(central)} central claims that calls "
+                      "the authors' functions", 0, 1)
             for attempt in range(3):
                 try:
                     m = self.client.chat(msgs, label="extract", max_tokens=4000, effort="low")
+                    self.think(m, "check script")
                 except (Cancelled, QuotaPaused):
                     raise
                 except GroqError as e:
@@ -943,6 +1092,11 @@ class Runner(threading.Thread):
         failed = [k for k, r in res.items() if not r["pass"]]
         if failed:
             self.log("warn", f"checks that failed (no status changed): {', '.join(failed[:8])}")
+        self.step("extract", "checks", f"ran the checks: {sum(r['pass'] for r in res.values())} of {len(res)} passed",
+                  1, 1, [{"sec": "check", "id": k, "status": "passed" if r["pass"] else "failed",
+                          "change": "passed" if r["pass"] else "failed",
+                          "text": ("supports " + ", ".join(r["claims"])) if r["claims"] else ""}
+                         for k, r in res.items()])
         return f"{sum(r['pass'] for r in res.values())}/{len(res)} checks passed"
 
     def _lean_fix(self, box, v: str, probs: list[str]):
@@ -1009,6 +1163,7 @@ class Runner(threading.Thread):
             got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                   label="challenge")
             seen = {c["id"] for c in prog["new_challenges"]}
+            n_before = len(prog["new_challenges"])
             for c in (got.get("new_challenges") or [])[:2]:
                 if isinstance(c, dict) and c.get("target") in ids and c.get("attack") in attacks and c.get("argument"):
                     cid = str(c.get("id") or "")
@@ -1021,7 +1176,13 @@ class Runner(threading.Thread):
             prog["verified_ok"] += [v for v in got.get("verified_ok") or [] if v in ids]
             prog["done"].append(gi)
             prog_f.write_text(json.dumps(prog, indent=2, ensure_ascii=False), encoding="utf-8")
-            self.log("info", f"adversary group {gi + 1}/{len(groups)}: {len(prog['new_challenges'])} challenges so far")
+            new = prog["new_challenges"][n_before:]
+            self.step("challenge", "attack", f"group {gi + 1}/{len(groups)} attacked: "
+                      + (f"{len(new)} challenge{'s' if len(new) != 1 else ''} raised" if new else "nothing broke")
+                      + f" ({len(prog['new_challenges'])} so far)", gi + 1, len(groups),
+                      [{"sec": "challenge", "id": c["id"], "status": c.get("attack"), "change": "new",
+                        "target": c.get("target"), "text": str(c.get("argument"))[:180]} for c in new],
+                      challenges=len(prog["new_challenges"]), verified=len(prog["verified_ok"]))
             self._save_usage()
         out = {k: prog[k] for k in ("new_challenges", "missed_items", "verified_ok")}
         out["disputed_resolutions"], out["author_question_audit"] = [], []
@@ -1058,15 +1219,22 @@ class Runner(threading.Thread):
                    + "\n\n# Target claims\n" + yaml.safe_dump(targets, sort_keys=False, allow_unicode=True,
                                                               width=110)[:3000]
                    + "\n\n# Paper text around them\n" + self._snippets(targets, paper, 600)[:2500])
+            before = self._items()
             got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                   label="adjudicate")
-            for c in got.get("challenges") or []:
-                if isinstance(c, dict):
-                    c.setdefault("raised_by", "adversary")
+            known_q = {q.get("id") for q in (L.get("author_questions") or []) + [x for x in got.get("author_questions") or []
+                                                                                  if isinstance(x, dict)]}
+            got["challenges"] = _settle_fill(grp, got.get("challenges"), known_q)
+            got["claims"] = _claims_fill(byid, got.get("claims"), {c.get("id") for c in L.get("challenges") or []}
+                                         | {c["id"] for c in got["challenges"]})
             kept += self._merge(box, got, ("author_questions", "claims", "challenges"), "adjudicate")
             prog["done"].append(gi)
             prog_f.write_text(json.dumps(prog))
-            self.log("info", f"adjudicate group {gi + 1}/{len(groups)} settled")
+            ch = self._changes(before)
+            res = Counter(x["status"] for x in ch if x["sec"] == "challenge")
+            self.step("adjudicate", "settle", f"group {gi + 1}/{len(groups)} settled: "
+                      + (", ".join(f"{v} {str(k).replace('_', ' ')}" for k, v in res.items()) or "no change recorded"),
+                      gi + 1, len(groups), ch)
             self._save_usage()
         missed = d.get("missed_items") or []
         if missed and not prog["missed"]:
@@ -1083,10 +1251,68 @@ class Runner(threading.Thread):
             prog_f.write_text(json.dumps(prog))
         return f"lean adjudication: {len(chs)} challenges in {len(groups)} groups, {kept} items written"
 
+    def _transfer_pass(self):
+        """Fill the ledger's transfer_card from the ledger itself: one bounded call that sees the claims, the
+        assumptions, the paper-vs-code divergences and the settled challenges, and returns each field with ledger
+        ids in brackets. Nothing new is claimed; every line must point back to items already in the ledger."""
+        f = self.p.k / "ledger.yaml"
+        L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+        T = L.get("transfer_card") or {}
+        if T.get("mechanism") and T.get("validity_gate") and not self.options.get("redo_transfer"):
+            return "transfer card already filled"
+        claims = L.get("claims") or []
+        rank = {s: i for i, s in enumerate(["PROVEN", "SHOWN", "MEASURED", "DERIVED", "CODE_FACT", "AUTHOR_ATTESTED",
+                                            "ASSERTED", "AUTHOR_PROXY", "CONTESTED"])}
+        cl = "\n".join(f"{c.get('id')} [{c.get('status')}]: {str(c.get('text'))[:150]}"
+                       for c in sorted(claims, key=lambda c: rank.get(c.get("status"), 9)))[:6200]
+        asm = "\n".join(f"{a.get('id')} [{a.get('origin', '')}, testable: {a.get('testable', '?')}]: "
+                        f"{str(a.get('text'))[:140]}" for a in L.get("assumptions") or [])[:2600]
+        chs = "\n".join(f"{c.get('id')} on {c.get('target')}: {c.get('resolution')}: {str(c.get('resolution_note') or c.get('argument'))[:120]}"
+                        for c in L.get("challenges") or [])[:1500]
+        ask = ("Write the TRANSFER CARD for this method: what someone needs to know to reuse it on a new problem. "
+               "Use ONLY the ledger items below and end every line with the ids it rests on in brackets, e.g. "
+               "\"... [C-THM-2, A-1]\". Plain words, no paper notation. Reply with ONLY a JSON object with keys: "
+               "mechanism (2-4 sentences: what the method does and why it helps), inputs_contract (list: what you must "
+               "have), invariants_to_preserve (list: what must not change when adapting it), validity_gate (list: "
+               "go / no-go checks before using it), expected_gain (one sentence, with where the number comes from and "
+               "its status), known_failure_regimes (list), diagnostics (list: what to run to see it worked). 3-6 "
+               "items per list. Prefer established items (PROVEN, SHOWN, MEASURED, CODE_FACT); when a line rests on "
+               "an ASSERTED or CONTESTED item, say so in the line.\n\n# Claims\n" + cl + "\n\n# Assumptions\n"
+               + asm + ("\n\n# Settled challenges\n" + chs if chs else ""))
+        got = self._json_call([{"role": "user", "content": ask}], "render", max_tokens=2500)
+        keys = ["mechanism", "inputs_contract", "invariants_to_preserve", "validity_gate", "expected_gain",
+                "known_failure_regimes", "diagnostics"]
+        card = {}
+        for k in keys:
+            v = got.get(k)
+            if isinstance(v, list):
+                v = [str(x).strip() for x in v if str(x).strip()][:8]
+            elif v is not None:
+                v = str(v).strip()
+            if v:
+                card[k] = v
+        if not card:
+            self.log("warn", "transfer card: the model returned nothing usable; the card lists the assumptions and "
+                             "statuses only")
+            return "transfer card not filled"
+        backup = f.read_text(encoding="utf-8")
+        L["transfer_card"] = {**{k: T.get(k) for k in T}, **card}
+        f.write_text(yaml.safe_dump(L, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
+        if not validate(f).startswith("VALID"):
+            f.write_text(backup, encoding="utf-8")
+            self.log("warn", "transfer card: the filled card did not validate; kept the empty one")
+            return "transfer card not filled"
+        self.step("render", "card", f"transfer card written: {len(card)} sections", 1, 1,
+                  [{"sec": "card", "id": k.replace("_", " "), "status": "", "change": "new",
+                    "text": (v if isinstance(v, str) else "; ".join(v))[:180]} for k, v in card.items()])
+        return f"transfer card filled ({len(card)} sections)"
+
     def s_render(self):
         f = self.p.k / "ledger.yaml"
         if not f.exists():
             raise RuntimeError("no ledger yet: run Extract first")
+        self.step("render", "card", "writing the transfer card from the ledger", 0, 1)
+        tnote = self._transfer_pass()
         out = []
         for script in ("render.py", "ledger_to_digest.py"):
             pr = subprocess.run([sys.executable, str(SKILL_DIR / "scripts" / script), str(f)], capture_output=True,
@@ -1096,7 +1322,10 @@ class Runner(threading.Thread):
             out.append(script)
         h = ledger_health(self.p)
         (self.p.k / "health.json").write_text(json.dumps(h, indent=2), encoding="utf-8")
-        return (f"author-questions.md, transfer-card.md, method_digest.md written. "
+        files = write_kit(self.p)
+        self.step("render", "kit", "transfer kit written: " + ", ".join(files), 1, 1,
+                  [{"sec": "file", "id": x, "status": "", "change": "new", "text": KIT_FILES.get(x, "")} for x in files])
+        return (f"{tnote}; {', '.join(files)} written. "
                 f"{round(100 * h['established_share'])}% of items established, {h['contested']} contested.")
 
     # ---- evaluation stages ------------------------------------------------------------
@@ -1301,6 +1530,16 @@ class Runner(threading.Thread):
         out_dir.mkdir(parents=True, exist_ok=True)
         batch_size = 2 if self.lean else len(qs)                # lean: two questions per call
         batches = [qs[i:i + batch_size] for i in range(0, len(qs), batch_size)]
+        if self.lean:
+            pool = self._eval_pool(int(len(which) * CALL * 1.2 * -(-len(batches) // max(1, len(self.eval_models)))))
+            saved = self.p.state().get("eval_batch_models") or {}
+            self.batch_map = {bi: (saved.get(str(bi)) if saved.get(str(bi)) in pool else pool[bi % len(pool)])
+                              for bi in range(len(batches))}
+            self.p.update(eval_batch_models={str(k): v for k, v in self.batch_map.items()})
+            skipped = [m for m in self.eval_models if m not in pool]
+            if skipped:
+                self.log("info", f"{', '.join(m.split('/')[-1] for m in skipped)} has too little of today's budget "
+                                 f"left; the test uses {', '.join(m.split('/')[-1] for m in pool)}")
         done = []
         for arm in which:
             target = out_dir / f"{arm}.json"
@@ -1345,7 +1584,26 @@ class Runner(threading.Thread):
                 label = f"answer:{arm}"
                 bc = self._batch_client(bi, label)
                 if self.lean:
-                    self._lean_answer(arm, batch, bc, submit)
+                    for _ in range(len(self.eval_models) + 1):
+                        try:
+                            self._lean_answer(arm, batch, bc, submit)
+                            break
+                        except ModelOut as e:
+                            pool = [m for m in self._eval_pool(CALL * 2) if m != e.model]
+                            if not pool:
+                                raise QuotaPaused(f"{e}; no other model has budget left today. Progress is saved; "
+                                                  "run this step again after the daily reset.")
+                            moved = [b for b, m in self.batch_map.items() if m == e.model]
+                            for b in moved:
+                                self.batch_map[b] = pool[b % len(pool)]
+                            self.p.update(eval_batch_models={str(k): v for k, v in self.batch_map.items()})
+                            self.log("warn", f"{e.model.split('/')[-1]} ran out of today's tokens: question batches "
+                                             f"{', '.join(str(b + 1) for b in moved)} move to "
+                                             f"{', '.join(sorted({self.batch_map[b].split('/')[-1] for b in moved}))}. "
+                                             "Answers already given keep their model (noted in the report).")
+                            bc = self._batch_client(bi, label)
+                    else:
+                        raise QuotaPaused("every model ran out of today's tokens during the test")
                 else:
                     self._agent(f"answer-{arm}-b{bi}", (PROMPTS / "consultant.md").read_text(encoding="utf-8"),
                                 f"Your material: {ARMS[arm]}.\n\nQuestions:\n\n{qtext}", box, 45, client=bc)
@@ -1360,7 +1618,7 @@ class Runner(threading.Thread):
             m = json.loads(meta.read_text(encoding="utf-8")) if meta.exists() else {}
             m[arm] = {"minutes": round((time.time() - t0) / 60, 1)}
             if self.lean:
-                m["batch_models"] = {f"b{bi}": self.eval_models[bi % len(self.eval_models)] for bi in range(len(batches))}
+                m.setdefault("batch_models_by_arm", {})[arm] = {f"b{bi}": self.batch_map.get(bi) for bi in range(len(batches))}
             meta.write_text(json.dumps(m, indent=2), encoding="utf-8")
             done.append(arm)
             self.log("info", f"arm {arm}: all {len(qs)} answers in")
@@ -1449,15 +1707,33 @@ class Runner(threading.Thread):
                 f.unlink()                                   # new mapping: old partial grades no longer apply
         answers = {a: {x["id"]: x for x in json.loads((ev / "answers" / f"{a}.json").read_text(encoding="utf-8"))}
                    for a in arms}
-        graders = [self.model] + ([self.options["second_grader"]] if self.options.get("second_grader") else [])
+        first = self.model
+        if self.lean and self.options.get("eval_rotation") != "pinned":
+            need = int(-(-len(qs) // 2) * CALL * 0.9)
+            first = self.model if self.headroom(self.model) >= need else self._eval_pool(need)[0]
+            if first != self.model:
+                self.log("info", f"grader: {first.split('/')[-1]} ({self.model.split('/')[-1]} has too little of "
+                                 "today's budget left)")
+        graders = [first] + ([self.options["second_grader"]] if self.options.get("second_grader") else [])
         all_grades = {}
-        for gm in graders:
-            if gm == self.model:
-                client = self.eval_client
-            else:
-                client = Groq(self.key, gm, self.usage, self.cancel, log=self.log, max_tokens=4000,
-                              router=Router([gm], log=self.log) if self.lean else None)
-            all_grades[gm] = self._grade_with(client, gm, qs, answers, mapping)
+        tried = set()
+        while graders:
+            gm = graders.pop(0)
+            tried.add(gm)
+            client = Groq(self.key, gm, self.usage, self.cancel, log=self.log, max_tokens=4000,
+                          router=Router([gm], log=self.log) if self.lean else None, fail_fast_daily=self.lean)
+            try:
+                all_grades[gm] = self._grade_with(client, gm, qs, answers, mapping)
+            except ModelOut as e:
+                (ev / f"_grades-{gm.replace('/', '_')}.partial.json").unlink(missing_ok=True)
+                nxt = [m for m in self._eval_pool(CALL * 3) if m not in tried]
+                if not nxt:
+                    raise QuotaPaused(f"{e}; no other model has budget left today for grading. Run 'Blind grading' "
+                                      "again after the daily reset.")
+                self.log("warn", f"{e}; grading starts again with {nxt[0].split('/')[-1]} so one model grades "
+                                 "every question")
+                graders.insert(0, nxt[0])
+                continue
             (ev / f"grades-{gm.replace('/', '_')}.json").write_text(json.dumps(all_grades[gm], indent=2))
         report = build_report(self.p, qs, mapping, all_grades)
         return report["headline"]
@@ -1502,6 +1778,77 @@ class Runner(threading.Thread):
             self.log("info", f"graded {batch[0]['id']}" + (f"–{batch[-1]['id']}" if len(batch) > 1 else ""))
         part.unlink(missing_ok=True)
         return grades
+
+
+ATTACKS = ["evidence_gap", "scope_overreach", "paper_code_divergence", "internal_inconsistency", "numerical_mismatch",
+           "unstated_dependency", "reproducibility", "underspecified"]
+RESOLUTIONS = ["upheld_claim", "claim_narrowed", "claim_downgraded", "open", "to_author"]
+
+
+CLAIM_STATUSES = set(json.loads((SKILL_DIR / "schema" / "ledger.schema.json").read_text(encoding="utf-8"))
+                     ["properties"]["claims"]["items"]["properties"]["status"].get("enum", []))
+
+
+def _claims_fill(byid: dict, returned, challenge_ids: set) -> list[dict]:
+    """A claim changed while settling keeps everything from its original except what settling may change (text,
+    status, qualifier, evidence added); its challenges list keeps only ids that exist. Small models otherwise rename
+    the kind or cite a challenge id they made up, and the whole claim is rejected."""
+    out = []
+    for c in returned or []:
+        if not isinstance(c, dict) or c.get("id") not in byid:
+            continue
+        o = dict(byid[c["id"]])
+        for k in ("text", "qualifier"):
+            if isinstance(c.get(k), str) and c[k].strip():
+                o[k] = c[k]
+        if c.get("status") in CLAIM_STATUSES:
+            o["status"] = c["status"]
+        if isinstance(c.get("evidence"), list):
+            have = {str(e.get("ref")) for e in o.get("evidence") or [] if isinstance(e, dict)}
+            o["evidence"] = (o.get("evidence") or []) + [e for e in c["evidence"] if isinstance(e, dict)
+                                                         and e.get("type") and str(e.get("ref")) not in have]
+        chs = [x for x in (o.get("challenges") or []) + (c.get("challenges") or []) if x in challenge_ids]
+        if chs:
+            o["challenges"] = list(dict.fromkeys(chs))
+        out.append(o)
+    return out
+
+
+def _settle_fill(group: list[dict], returned, known_q: set | None = None) -> list[dict]:
+    """Small models return settled challenges half-filled: no resolution, the resolution typed into `attack`, the
+    target or argument left out. Rebuild each from the adversary's original (same id) plus the model's verdict, and
+    record any challenge the model skipped as open, so every challenge reaches the ledger."""
+    orig = {c.get("id"): c for c in group if isinstance(c, dict)}
+    by_target = {c.get("target"): c.get("id") for c in group if isinstance(c, dict)}
+    out = {}
+    for c in returned or []:
+        if not isinstance(c, dict):
+            continue
+        cid = c.get("id") if c.get("id") in orig else by_target.get(c.get("target"))
+        if cid not in orig:
+            continue
+        o = orig[cid]
+        res = c.get("resolution")
+        if res not in RESOLUTIONS and c.get("attack") in RESOLUTIONS:
+            res = c["attack"]
+        res = res if res in RESOLUTIONS else "open"
+        item = {"id": cid, "target": o.get("target"), "attack": o.get("attack") if o.get("attack") in ATTACKS
+                else (c.get("attack") if c.get("attack") in ATTACKS else "underspecified"),
+                "argument": o.get("argument") or c.get("argument") or "", "raised_by": "adversary", "resolution": res,
+                "resolution_note": c.get("resolution_note") or c.get("note") or ""}
+        if o.get("evidence"):
+            item["evidence"] = o["evidence"]
+        if res == "to_author" and c.get("author_question") in (known_q or set()):
+            item["author_question"] = c["author_question"]
+        out[cid] = item
+    for cid, o in orig.items():
+        if cid not in out:
+            out[cid] = {"id": cid, "target": o.get("target"), "attack": o.get("attack") if o.get("attack") in ATTACKS
+                        else "underspecified", "argument": o.get("argument") or "", "raised_by": "adversary",
+                        "resolution": "open", "resolution_note": "not settled in this round"}
+            if o.get("evidence"):
+                out[cid]["evidence"] = o["evidence"]
+    return list(out.values())
 
 
 def _num(x):
@@ -1705,6 +2052,227 @@ def report_md(p: Project, r: dict) -> str:
 # Lean-mode cost model. Every lean step is a fixed number of bounded calls (one per part of the paper, per part
 # of the code, per group of claims ...), so the cost follows from the sizes. CALL is the average tokens of one
 # such call (prompt + completion), measured on the live run of 13 Nov 2026.
+# =============================================================================== transfer kit and run statistics
+
+KIT_FILES = {
+    "transfer-card.md": "what the method needs, preserves and promises, and where it breaks",
+    "reuse-checklist.md": "a checklist to work through before reusing the method",
+    "code-map.md": "what the authors' code does, file by file, with line numbers",
+    "method_digest.md": "the whole ledger as compact text, for an assistant to read instead of the paper",
+    "author-questions.md": "what only the authors can settle",
+    "ledger.yaml": "the full verified claim ledger",
+}
+CODE_SUFFIXES = {".py", ".r", ".R", ".jl", ".m", ".ipynb", ".c", ".cpp", ".h", ".js", ".ts", ".rs", ".go", ".java",
+                 ".scala", ".sh", ".stan"}
+TESTABLE_HOW = {
+    "from_data": "check it on your own data",
+    "structural_check": "check your setup or pipeline for it",
+    "domain_argument_only": "no test exists; argue it from what you know about your domain",
+    "untestable": "cannot be checked; decide whether you accept it",
+}
+
+
+def _n(k: int, word: str) -> str:
+    return f"{k} {word}{'' if k == 1 else 's'}"
+
+
+def _tokens(chars: int) -> int:
+    return int(round(chars / 4))
+
+
+def _ledger(p: Project) -> dict:
+    f = p.k / "ledger.yaml"
+    try:
+        return (yaml.safe_load(f.read_text(encoding="utf-8")) or {}) if f.exists() else {}
+    except yaml.YAMLError:
+        return {}
+
+
+def _loc(item: dict) -> tuple[str, int, int] | None:
+    """file, first line, last line of a code claim, from its source loc or its code evidence."""
+    refs = [str((s or {}).get("loc", "")) for s in item.get("source") or [] if isinstance(s, dict)]
+    refs += [str((e or {}).get("ref", "")) for e in item.get("evidence") or [] if isinstance(e, dict)]
+    for r in refs:
+        m = re.search(r"([\w./-]+\.\w+):L?(\d+)(?:\s*-\s*L?(\d+))?", r)
+        if m:
+            return m.group(1).removeprefix("source/code/"), int(m.group(2)), int(m.group(3) or m.group(2))
+    return None
+
+
+def write_kit(p: Project) -> list[str]:
+    """Write the reuse checklist, the code map and stats.json next to the ledger. No model calls: everything is
+    rearranged from the ledger, so every line keeps its ledger id."""
+    L = _ledger(p)
+    if not L:
+        return []
+    title = (L.get("paper") or {}).get("title") or p.state().get("name")
+    T = L.get("transfer_card") or {}
+    claims, asm = L.get("claims") or [], L.get("assumptions") or []
+    chs = L.get("challenges") or []
+    est_order = ["PROVEN", "SHOWN", "MEASURED", "DERIVED", "CODE_FACT", "AUTHOR_ATTESTED"]
+    hit = {}
+    for c in chs:
+        if c.get("resolution") in ("claim_downgraded", "claim_narrowed", "open", "to_author"):
+            hit.setdefault(c.get("target"), []).append(c)
+    out = [f"# Before you reuse: {title}", "",
+           "Built from the verified claim ledger. Every line ends with the ledger id it comes from, so you can look up "
+           "the quote, the code line or the check behind it.", "",
+           "## 1. Check that these assumptions hold for you", ""]
+    for a in asm:
+        how = TESTABLE_HOW.get(str(a.get("testable")), str(a.get("testable") or "unclear how to check"))
+        out.append(f"- [ ] {str(a.get('text')).strip()} *({a.get('origin', 'origin unknown')} in the paper; {how})* "
+                   f"`{a.get('id')}`")
+    if T.get("validity_gate"):
+        out += ["", "## 2. Go / no-go gate", ""] + [f"- [ ] {x}" for x in T["validity_gate"]]
+    if T.get("inputs_contract"):
+        out += ["", "## 3. What you must have", ""] + [f"- [ ] {x}" for x in T["inputs_contract"]]
+    rely = sorted([c for c in claims if c.get("status") in est_order and c.get("id") not in hit],
+                  key=lambda c: est_order.index(c["status"]))
+    out += ["", "## 4. What you can rely on", "",
+            "Established by a proof, the paper's own experiment, a passing check, or the code itself.", ""]
+    out += [f"- **{c['status']}** {str(c.get('text')).strip()} `{c.get('id')}`" for c in rely[:15]]
+    if len(rely) > 15:
+        out.append(f"- …and {len(rely) - 15} more in the ledger.")
+    care = [c for c in claims if c.get("status") not in est_order or c.get("id") in hit]
+    if care:
+        out += ["", "## 5. Treat with care", "", "Stated without support, contested, or weakened by a challenge.", ""]
+        for c in care:
+            why = "; ".join(f"{x.get('resolution', '').replace('_', ' ')}: {str(x.get('resolution_note') or x.get('argument') or '')[:140]}"
+                            for x in hit.get(c.get("id"), []))
+            out.append(f"- **{c.get('status')}** {str(c.get('text')).strip()}" + (f" *({why})*" if why else "")
+                       + f" `{c.get('id')}`")
+    div = [c for c in claims if str(c.get("id", "")).endswith("-CODE")]
+    if div:
+        out += ["", "## 6. Where the code differs from the paper", ""]
+        out += [f"- {str(c.get('text')).strip()} `{c.get('id')}`" for c in div]
+    aq = L.get("author_questions") or []
+    if aq:
+        out += ["", "## 7. Open questions for the authors", ""]
+        out += [f"- {str(q.get('question')).strip()} `{q.get('id')}`" for q in aq]
+    if T.get("diagnostics"):
+        out += ["", "## 8. After you run it", ""] + [f"- [ ] {x}" for x in T["diagnostics"]]
+    (p.k / "reuse-checklist.md").write_text("\n".join(out) + "\n", encoding="utf-8")
+
+    by_file: dict[str, list] = {}
+    for c in claims:
+        if c.get("status") == "CODE_FACT" or str(c.get("id", "")).endswith("-CODE"):
+            loc = _loc(c)
+            by_file.setdefault(loc[0] if loc else "(no line reference)", []).append((loc, c))
+    cm = [f"# Code map: {title}", "",
+          f"What the authors' code does, by file, as recorded in the ledger. Commit: {(L.get('paper') or {}).get('commit') or 'unknown'}.",
+          ""]
+    for fn in sorted(by_file, key=lambda x: (x.startswith("("), x)):
+        cm += [f"## {fn}", "", "| lines | what the code does | id |", "|---|---|---|"]
+        for loc, c in sorted(by_file[fn], key=lambda t: (t[0] or ("", 0, 0))[1]):
+            lines = f"{loc[1]}-{loc[2]}" if loc and loc[2] != loc[1] else (str(loc[1]) if loc else "")
+            flag = " **(differs from the paper)**" if str(c.get("id", "")).endswith("-CODE") else ""
+            cm.append(f"| {lines} | {str(c.get('text')).strip().replace('|', '/')}{flag} | `{c.get('id')}` |")
+        cm.append("")
+    if not by_file:
+        cm.append("No code facts were recorded (no code, or the code pass found nothing to record).")
+    (p.k / "code-map.md").write_text("\n".join(cm) + "\n", encoding="utf-8")
+    (p.k / "stats.json").write_text(json.dumps(run_stats(p), indent=2), encoding="utf-8")
+    return [f for f in KIT_FILES if (p.k / f).exists()]
+
+
+def run_stats(p: Project) -> dict:
+    """What went in, what came out, what it cost, and how much smaller the outputs are than the paper and code."""
+    st = p.state()
+    src = p.root / "source"
+    paper_chars = len((src / "paper.txt").read_text(encoding="utf-8", errors="replace")) if (src / "paper.txt").exists() else 0
+    code_chars = sum(f.stat().st_size for f in (src / "code").rglob("*")
+                     if f.is_file() and f.suffix in CODE_SUFFIXES) if (src / "code").exists() else 0
+    if not paper_chars and st.get("sample_stats_input"):
+        paper_chars = st["sample_stats_input"].get("paper_chars", 0)
+        code_chars = st["sample_stats_input"].get("code_chars", 0)
+    outs = {f: (p.k / f).stat().st_size for f in KIT_FILES if (p.k / f).exists()}
+    usage = st.get("usage") or {}
+    stage_tok = {s: (usage.get(s) or {}).get("prompt", 0) + (usage.get(s) or {}).get("completion", 0) for s in STAGES}
+    stage_calls = {s: (usage.get(s) or {}).get("calls", 0) for s in STAGES}
+    models = {k.split(":", 1)[1]: v.get("prompt", 0) + v.get("completion", 0) for k, v in usage.items()
+              if k.startswith("model:")}
+    src_tok = _tokens(paper_chars + code_chars)
+    digest_tok = _tokens(outs.get("method_digest.md", 0))
+    card_tok = _tokens(outs.get("transfer-card.md", 0))
+    build_tok = sum(stage_tok[s] for s in BUILD_STAGES)
+    saved = max(0, src_tok - digest_tok)
+    return {
+        "input": {"paper_chars": paper_chars, "paper_tokens": _tokens(paper_chars), "code_chars": code_chars,
+                  "code_tokens": _tokens(code_chars), "code_files": st.get("code_files", 0), "tokens": src_tok},
+        "output_tokens": {f: _tokens(n) for f, n in outs.items()},
+        "compression": {"digest_vs_source": round(src_tok / digest_tok, 1) if digest_tok else None,
+                        "card_vs_source": round(src_tok / card_tok, 1) if card_tok else None,
+                        "tokens_saved_per_read": saved,
+                        "reads_to_pay_back_build": round(build_tok / saved, 1) if saved else None},
+        "spent": {"build_tokens": build_tok, "by_stage": stage_tok, "calls_by_stage": stage_calls,
+                  "by_model": models, "calls": (usage.get("_total") or {}).get("calls", 0),
+                  "minutes_by_stage": {s: (st.get("stages", {}).get(s) or {}).get("minutes") for s in STAGES}},
+        "ledger": ledger_health(p),
+    }
+
+
+def kit_zip(p: Project) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in list(KIT_FILES) + ["ledger-v1.yaml", "stats.json", "adversary-round1.json"]:
+            if (p.k / f).exists():
+                z.write(p.k / f, f"transfer-kit/{f}")
+        if (p.k / "checks").exists():
+            for f in (p.k / "checks").rglob("*"):
+                if f.is_file():
+                    z.write(f, "transfer-kit/checks/" + f.relative_to(p.k / "checks").as_posix())
+    return buf.getvalue()
+
+
+def stage_story(p: Project, stage: str) -> dict | None:
+    """A short, plain account of what a stage did and found, for the live view."""
+    h = ledger_health(p) or {}
+    k = p.k
+    rd = lambda f: json.loads((k / f).read_text(encoding="utf-8")) if (k / f).exists() else {}   # noqa: E731
+    if stage == "extract":
+        npp, ncp = len(rd("_paper_pass.json").get("done", [])), len(rd("_code_pass.json").get("done", []))
+        checks, passed = h.get("checks", 0), h.get("checks_passed", 0)
+        text = (f"Read the paper in {npp} part{'s' if npp != 1 else ''}" + (f" and the code in {ncp} part{'s' if ncp != 1 else ''}" if ncp else "") +
+                f". The ledger now holds {h.get('claims', 0)} claims and {h.get('assumptions', 0)} assumptions, each "
+                "tied to a quote or a line of code. "
+                + (f"A check script ran the authors' code: {passed} of {checks} checks passed"
+                   + (", so those claims are now MEASURED." if passed else ". A failed check changes no claim.")
+                   if checks else "No check script ran, so no claim is MEASURED yet."))
+        return {"text": text, "numbers": {"claims": h.get("claims", 0), "assumptions": h.get("assumptions", 0),
+                                          "checks": checks, "checks_passed": passed}}
+    if stage == "challenge":
+        d = rd("adversary-round1.json")
+        chs = d.get("new_challenges") or []
+        top = Counter(c.get("attack") for c in chs).most_common(2)
+        text = (f"A second agent tried to break the ledger, a few claims at a time. It raised {len(chs)} challenge{'s' if len(chs) != 1 else ''}"
+                + (f" (mostly {' and '.join(str(a).replace('_', ' ') for a, _ in top)})" if top else "")
+                + f" and could not break {len(d.get('verified_ok') or [])} claims it attacked.")
+        return {"text": text, "numbers": {"challenges": len(chs), "verified": len(d.get("verified_ok") or [])}}
+    if stage == "adjudicate":
+        r = h.get("challenges_by_resolution") or {}
+        words = {"upheld_claim": "upheld", "claim_narrowed": "narrowed", "claim_downgraded": "downgraded",
+                 "open": "left open", "to_author": "sent to the authors"}
+        parts = [f"{r[x]} {w}" for x, w in words.items() if r.get(x)]
+        text = ("Each challenge was weighed against the paper, the code and the checks: "
+                + (", ".join(parts) if parts else "none was recorded") + ". "
+                + f"{_n(h.get('status_changes_after_adversary', 0), 'claim')} changed status, and "
+                  f"{_n(h.get('author_questions', 0), 'question')} {'is' if h.get('author_questions', 0) == 1 else 'are'} "
+                  "left for the authors.")
+        return {"text": text, "numbers": {**{words[x]: r.get(x, 0) for x in words},
+                                          "status_changes": h.get("status_changes_after_adversary", 0)}}
+    if stage == "render":
+        s = run_stats(p)
+        c = s["compression"]
+        text = (f"Packaged the transfer kit. {round(100 * h.get('established_share', 0))}% of the ledger's items are "
+                "established. "
+                + (f"The method digest is {s['output_tokens'].get('method_digest.md', 0):,} tokens, "
+                   f"{c['digest_vs_source']}× smaller than the paper and code ({s['input']['tokens']:,} tokens)."
+                   if c.get("digest_vs_source") else ""))
+        return {"text": text, "numbers": {"established_pct": round(100 * h.get("established_share", 0)),
+                                          "compression": c.get("digest_vs_source")}}
+    return None
+
+
 CALL = 5000
 
 

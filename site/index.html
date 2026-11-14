@@ -4,109 +4,370 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ledger Lab</title>
-<meta name="description" content="Build a verified claim ledger for a paper with Groq agents, then test whether it is any good. Runs in your own GitHub Codespace.">
+<meta name="description" content="Paste a paper and its code. Agents on Groq build a verified claim ledger and a transfer kit: transfer card, reuse checklist, code map. Runs in your own GitHub Codespace on a free key.">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <style>
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1f23; --muted: #5d636e; --line: #e2e2dd;
-    --accent: #2f6fd6; --accent-ink: #ffffff; --soft: #eef3fc; --warn: #8a5a00; --warn-bg: #fff6e0;
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1f23; --muted: #5d636e; --line: #e2e2dd; --soft: #f0f2f5;
+    --accent: #2f6fd6; --accent-ink: #ffffff; --est: #2f855a; --notest: #b45309; --cont: #c53030; --auth: #6b46c1;
+    --warn-bg: #fff6e0; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36;
-      --accent: #6a9cf0; --accent-ink: #0d1117; --soft: #1c2533; --warn: #f0c060; --warn-bg: #2a2416;
+      --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36; --soft: #22262d;
+      --accent: #6a9cf0; --accent-ink: #0d1117; --est: #48bb78; --notest: #ed8936; --cont: #fc8181; --auth: #b794f4; --warn-bg: #2a2416;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36;
-    --accent: #6a9cf0; --accent-ink: #0d1117; --soft: #1c2533; --warn: #f0c060; --warn-bg: #2a2416;
+    --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36; --soft: #22262d;
+    --accent: #6a9cf0; --accent-ink: #0d1117; --est: #48bb78; --notest: #ed8936; --cont: #fc8181; --auth: #b794f4; --warn-bg: #2a2416;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
-  body {
-    background: var(--bg); color: var(--ink);
-    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  main { max-width: 760px; margin: 0 auto; padding: 48px 16px 64px; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 16px 64px; }
+  .narrow { max-width: 760px; }
   .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--muted); font-size: 14px; }
   .brand b { color: var(--accent); }
-  h1 { font-size: 32px; line-height: 1.2; margin: 16px 0 12px; letter-spacing: -0.01em; }
-  h2 { font-size: 20px; margin: 40px 0 12px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 14px 0 12px; letter-spacing: -0.01em; max-width: 780px; }
+  h2 { font-size: 22px; margin: 48px 0 8px; }
+  h3 { font-size: 16px; margin: 0 0 6px; }
   p { margin: 0 0 12px; }
-  .lead { font-size: 18px; color: var(--muted); }
-  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0 8px; }
-  .btn {
-    display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 8px;
-    font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--panel);
-  }
+  .lead { font-size: 18px; color: var(--muted); max-width: 760px; }
+  .sub { color: var(--muted); margin-bottom: 16px; max-width: 760px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 8px; font: inherit; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--panel); cursor: pointer; }
   .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn.small { padding: 6px 12px; font-size: 14px; }
   .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .small { font-size: 14px; color: var(--muted); }
-  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
-  .steps li {
-    counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
-    padding: 16px 16px 16px 56px; position: relative;
-  }
-  .steps li::before {
-    content: counter(s); position: absolute; left: 16px; top: 16px; width: 28px; height: 28px; border-radius: 50%;
-    background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px;
-  }
-  .steps b { display: block; margin-bottom: 4px; }
-  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  code { font: 14px var(--mono); background: var(--soft); padding: 1px 6px; border-radius: 4px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+
+  /* replay */
+  .player { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; }
+  .pbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .pbar .meta { color: var(--muted); font-size: 13px; flex: 1; min-width: 200px; }
+  .flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+  .node { border: 1px solid var(--line); border-radius: 10px; padding: 9px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 5px; transition: border-color .3s, opacity .3s, box-shadow .3s; opacity: .6; min-width: 0; }
+  .node.running { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .node.done { opacity: 1; border-color: var(--est); }
+  .nh { display: flex; gap: 7px; align-items: center; font-weight: 600; font-size: 13px; }
+  .num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--soft); color: var(--muted); flex: none; }
+  .node.running .num { background: var(--accent); color: var(--accent-ink); animation: pulse 1.4s infinite; }
+  .node.done .num { background: var(--est); color: #fff; }
+  .nh .ns { margin-left: auto; font: 11px var(--mono); color: var(--muted); font-weight: 500; }
+  .nbar { height: 5px; background: var(--soft); border-radius: 3px; overflow: hidden; }
+  .nfill { height: 100%; width: 0; background: var(--accent); transition: width .5s ease-out; }
+  .node.done .nfill { background: var(--est); }
+  .nl { font-size: 12px; min-height: 1.4em; color: var(--ink); }
+  @keyframes pulse { 50% { opacity: .4; } }
+  .ctrs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .ctr { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--bg); }
+  .ctr .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .ctr .l { font-size: 12px; color: var(--muted); }
+  .feed { height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; background: var(--bg); }
+  .ev { display: grid; grid-template-columns: 54px auto 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); font-size: 13px; animation: fadein .35s ease-out; }
+  .ev > .t { font: 11px var(--mono); color: var(--muted); padding-top: 2px; }
+  .ev.wide { grid-template-columns: 54px 1fr; }
+  .ev.result { background: color-mix(in srgb, var(--est) 10%, var(--panel)); border-left: 3px solid var(--est); border-radius: 6px; padding: 8px 6px; margin: 6px 0; }
+  .ev.result b { display: block; font-size: 13px; }
+  .ev.think .body { font-style: italic; color: var(--muted); font-size: 12px; }
+  .ev .items { list-style: none; margin: 3px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
+  .ev .items code { font-size: 11px; color: var(--muted); background: none; padding: 0; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
+  .tag { font: 600 10px var(--mono); letter-spacing: .04em; padding: 2px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; height: fit-content; }
+  .t-read { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); color: var(--accent); }
+  .t-attack { background: color-mix(in srgb, var(--cont) 15%, var(--panel)); color: var(--cont); }
+  .t-settle { background: color-mix(in srgb, var(--auth) 15%, var(--panel)); color: var(--auth); }
+  .t-pack { background: color-mix(in srgb, var(--est) 15%, var(--panel)); color: var(--est); }
+  .t-wait { background: color-mix(in srgb, var(--notest) 15%, var(--panel)); color: var(--notest); }
+  .chip { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; color: #fff; white-space: nowrap; }
+  .chip.est { background: var(--est); } .chip.notest { background: var(--notest); } .chip.cont { background: var(--cont); } .chip.auth { background: var(--auth); }
+  .feed.nothink .ev.think { display: none; }
+
+  /* kit */
+  .kit { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .kit .card { display: flex; flex-direction: column; gap: 6px; }
+  .kit .card p { color: var(--muted); font-size: 14px; flex: 1; margin: 0; }
+  .kit .card .btn { align-self: flex-start; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .bars .row { display: grid; grid-template-columns: 130px 1fr 64px; gap: 8px; align-items: center; font-size: 13px; margin: 5px 0; }
+  .bars .bar { height: 12px; border-radius: 3px; background: var(--muted); }
+  .bars .src { background: var(--notest); } .bars .out { background: var(--est); } .bars .stg { background: var(--accent); }
+  .bars .num2 { font-variant-numeric: tabular-nums; text-align: right; }
+  .big { font-size: 28px; font-weight: 700; }
+
+  /* how it works */
+  .how { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .how .card { position: relative; padding-top: 16px; }
+  .how .k { font: 600 12px var(--mono); color: var(--accent); }
+  .io { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .io b { color: var(--ink); font-weight: 600; }
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 10px; }
+  .steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 54px; position: relative; }
+  .steps li::before { content: counter(s); position: absolute; left: 16px; top: 14px; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+  .steps b { display: block; margin-bottom: 2px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 12px; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   tr:last-child td { border-bottom: 0; }
-  .note { background: var(--warn-bg); color: var(--ink); border-left: 3px solid var(--warn); padding: 12px 16px; border-radius: 6px; margin: 16px 0; }
-  ul.plain { padding-left: 20px; margin: 0 0 12px; }
-  ul.plain li { margin-bottom: 6px; }
-  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--soft); padding: 1px 6px; border-radius: 4px; }
+  .note { background: var(--warn-bg); border-left: 3px solid var(--notest); padding: 12px 16px; border-radius: 6px; margin: 14px 0; }
+  ul.plain { padding-left: 20px; margin: 10px 0; } ul.plain li { margin-bottom: 6px; }
   footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
-  @media (max-width: 520px) { h1 { font-size: 26px; } .btn { width: 100%; justify-content: center; } }
+  dialog { width: min(860px, 94vw); max-height: 86vh; border: 1px solid var(--line); border-radius: 12px; padding: 0; background: var(--panel); color: var(--ink); }
+  dialog::backdrop { background: rgba(0, 0, 0, .45); }
+  .dh { display: flex; justify-content: space-between; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--panel); }
+  .db { padding: 4px 22px 18px; overflow: auto; max-height: calc(86vh - 56px); font-size: 15px; }
+  .db table { font-size: 13px; } .db td, .db th { font-size: 13px; padding: 6px 8px; }
+  .db code { font-size: 12px; }
+  .db li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
+  @media (max-width: 900px) {
+    .flow { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .kit, .how { grid-template-columns: 1fr 1fr; }
+    .stats { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    h1 { font-size: 27px; }
+    .kit, .how { grid-template-columns: 1fr; }
+    .flow { grid-template-columns: 1fr 1fr; }
+    .ctrs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .btn { justify-content: center; }
+    .cta .btn { width: 100%; }
+    .ev { grid-template-columns: 46px 1fr; } .ev .tag { grid-column: 2; justify-self: start; } .ev .body { grid-column: 2; }
+    .bars .row { grid-template-columns: 96px 1fr 52px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .node.running .num { animation: none; } .nfill, .node { transition: none; } .ev { animation: none; }
+  }
 </style>
 </head>
 <body>
 <main>
   <div class="brand"><b>&#9670;</b> Ledger Lab</div>
-  <h1>Is this paper's method something you can trust and reuse?</h1>
-  <p class="lead">Give Ledger Lab a paper and its code. Agents on Groq extract every claim, check what they can by running the authors' code, attack their own ledger and settle what the evidence allows. A blind test then tells you whether the ledger is any good.</p>
-
+  <h1>A paper and its code in. A verified claim ledger and a transfer kit out.</h1>
+  <p class="lead">Paste a paper link and the authors' GitHub link. Agents on Groq read every part, record each claim with its quote, run the authors' code, attack their own ledger and settle what the evidence allows. You get back the ledger and the files you need to reuse the method: a transfer card, a reuse checklist and a code map.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/codespaces/new?repo=TZstats-Columbia/ledger-lab&amp;ref=main" target="_blank" rel="noopener noreferrer">Open in GitHub Codespaces</a>
     <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a>
+    <a class="btn" href="#watch">Watch a real run</a>
   </div>
-  <p class="small">Ledger Lab runs in your own Codespace, because each run takes minutes and runs the authors' code. The repository is private: ask the team for access first.</p>
+  <p class="small">Ledger Lab runs in your own Codespace, because a build takes minutes and runs the authors' code. The repository is private: ask the team for access first.</p>
 
+  <h2 id="watch">Watch a paper go through</h2>
+  <p class="sub">A replay of a real build: <em>Target-Aware Linear Regression Under Distribution Shift</em> and its code, on one free Groq key. Every line, number and quote below is from that run. The replay squeezes <span id="realMin">13 minutes</span> into about a minute and a half.</p>
+  <div class="player" id="player">
+    <div class="pbar">
+      <button class="btn primary small" id="play">Play the run</button>
+      <button class="btn small" id="skip">Skip to the result</button>
+      <label class="small"><input type="checkbox" id="think" checked> show model thinking</label>
+      <span class="meta" id="meta"></span>
+    </div>
+    <div class="flow" id="flow"></div>
+    <div class="ctrs" id="ctrs"></div>
+    <div class="feed" id="feed" aria-live="polite"><div class="ev wide"><span class="t"></span><div class="small">Press <b>Play the run</b>. Each step lights up as the agents work; a green card says what each stage found.</div></div></div>
+  </div>
+
+  <h2>What you get back</h2>
+  <p class="sub">The transfer kit from that run. Open any file to see the real thing. In the app, one button downloads all of it as a zip.</p>
+  <div class="kit" id="kit"></div>
+  <div class="stats">
+    <div class="card bars"><h3>Size: what went in, what came out</h3><div id="sizes"></div>
+      <p class="small" id="sizeNote"></p></div>
+    <div class="card bars"><h3>Tokens spent, by step</h3><div id="spent"></div>
+      <p class="small" id="spentNote"></p></div>
+  </div>
+
+  <h2>How it works</h2>
+  <p class="sub">Six steps, each a bounded request to a model, so every request fits the free plan's 8,000 tokens a minute. Requests rotate across three models and wait a few seconds instead of hitting a limit.</p>
+  <div class="how">
+    <div class="card"><div class="k">1 · READ THE PAPER</div><h3>Every claim, with its quote</h3><p class="small">The paper is cut into parts of about 6,000 characters. For each part, a model returns the new claims and assumptions it states, each with a quote of at most 20 words and a status: proven, shown by the paper's experiment, or only asserted.</p><div class="io"><b>reads</b> one part of the paper · <b>writes</b> ledger items</div></div>
+    <div class="card"><div class="k">2 · READ THE CODE</div><h3>What the code really does</h3><p class="small">The code is read file by file with line numbers. The model records defaults, formulas and data generation as code facts, and flags every place the code disagrees with the paper.</p><div class="io"><b>reads</b> code with line numbers · <b>writes</b> code facts</div></div>
+    <div class="card"><div class="k">3 · RUN CHECKS</div><h3>Test claims with the authors' functions</h3><p class="small">A model writes one short script that imports the authors' own functions. The app runs it and repairs it at most twice. A passing check makes a claim MEASURED; a failed check changes nothing.</p><div class="io"><b>reads</b> function signatures · <b>writes</b> a check script and its results</div></div>
+    <div class="card"><div class="k">4 · ATTACK</div><h3>A second agent tries to break claims</h3><p class="small">Claims are attacked six at a time, next to the paper text around their quotes: overreach, missing evidence, paper and code disagreeing, numbers that do not match.</p><div class="io"><b>reads</b> claims and their context · <b>writes</b> challenges</div></div>
+    <div class="card"><div class="k">5 · SETTLE</div><h3>Weigh each challenge</h3><p class="small">Each challenge is settled from the evidence: the claim is upheld, narrowed, downgraded, or sent to the authors as a question when nothing else can settle it.</p><div class="io"><b>reads</b> challenges and targets · <b>writes</b> resolutions and author questions</div></div>
+    <div class="card"><div class="k">6 · PACKAGE</div><h3>Turn the ledger into a kit</h3><p class="small">One call writes the transfer card from the ledger, citing ledger ids on every line. The checklist, the code map and the statistics are rearranged from the ledger with no model at all.</p><div class="io"><b>reads</b> the ledger · <b>writes</b> the transfer kit</div></div>
+  </div>
+
+  <div class="narrow">
   <h2>Start in five minutes</h2>
   <ol class="steps">
-    <li><b>Open a Codespace with your key</b>Click the button above. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. This one is required. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. Then click <em>Create codespace</em>. Setup takes two or three minutes, then the app starts by itself.</li>
+    <li><b>Open a Codespace with your key</b>Click <em>Open in GitHub Codespaces</em>. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. This one is required. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. Then click <em>Create codespace</em>.</li>
     <li><b>Open the app</b>If VS Code asks whether you trust the authors of the files, click <em>Trust Folder &amp; Continue</em>. A start page opens with an <em>Open Ledger Lab</em> link. Click it and the app opens in a new tab.</li>
-    <li><b>Check your key</b>The badge at the top of the page should read <em>key from Codespace secret</em>. Click <em>Check key</em>. GitHub keeps the key as an encrypted Codespaces secret on your account, and the app never writes it to disk. If you skipped the secret, paste your key in the box at the top instead.</li>
-    <li><b>Add a paper</b>Paste an arXiv link or upload the PDF, plus the GitHub link to the authors' code or a zip of it.</li>
-    <li><b>Build, test, try</b>Click <em>Build ledger</em>. When it finishes, click <em>Write the test</em>, review and lock the questions in the Evaluate tab, then click <em>Answer and grade</em>. Finish with <em>Try it</em> on your own problem.</li>
+    <li><b>Paste the paper and the code</b>An arXiv link or a PDF, and the GitHub link to the authors' code or a zip of it. Click <em>Build the ledger</em>. That is the last click.</li>
+    <li><b>Watch it run</b>The six steps light up as they work. The activity feed says what each part produced and what the model is thinking, and a short card explains each stage when it finishes.</li>
+    <li><b>Take the kit</b>Read the transfer card and the reuse checklist in the app, or click <em>Download the kit</em> for everything as a zip.</li>
   </ol>
 
   <h2>What the free Groq plan covers</h2>
-  <p>Each free key allows about 200K tokens per model per day, across three models. Ledger Lab spreads every request across all three and waits a few seconds instead of hitting the per-minute limit.</p>
+  <p>Each free key allows about 200K tokens per model per day, across three models. The app counts what each model has left and moves work to the models with budget.</p>
   <table>
-    <tr><th>Run on a 20-page paper</th><th>Tokens</th><th>Time with one key</th></tr>
-    <tr><td>Build the ledger</td><td>about 200K</td><td>about 12 minutes</td></tr>
-    <tr><td>Write the test, answer and grade</td><td>about 150K</td><td>about 6 minutes</td></tr>
-    <tr><td>Whole run</td><td>about 350K to 400K</td><td>under 20 minutes</td></tr>
+    <tr><th>Paper of about 20 pages</th><th>Tokens</th><th>Time on one key</th></tr>
+    <tr><td>Build the ledger and kit</td><td id="tBuild">about 230K</td><td id="tMin">about 13 minutes</td></tr>
+    <tr><td>Optional: test the ledger</td><td>about 200K to 250K</td><td>about 8 minutes</td></tr>
   </table>
-  <p class="small">Measured on live runs in November 2026. The page shows its own estimate before each step and warns you if today's budget will not cover it.</p>
-  <div class="note">One key covers one full run a day. Keys from <b>different</b> Groq organisations add up: paste several, separated by commas. Two keys from the same organisation share one budget.</div>
+  <div class="note">One key covers one build a day, with room to spare. The optional test usually needs a second day or a second key. Keys from <b>different</b> Groq organisations add up: paste several, separated by commas. Two keys from the same organisation share one budget.</div>
 
   <h2>If something stops</h2>
   <ul class="plain">
-    <li><b>"Paused" or "out of quota".</b> Today's free budget ran out. Your progress is saved. Click the same step again after the daily reset.</li>
-    <li><b>"Resting it" or "waiting" in the log.</b> Normal. A model hit its per-minute limit and the run moved to another model or waited a few seconds.</li>
+    <li><b>"Paused" or "out of quota".</b> Today's free budget ran out. Your progress is saved part by part. Click <em>Resume the build</em> after the daily reset.</li>
+    <li><b>"Pausing for Groq's free-plan limits" in the feed.</b> Normal. A model hit its per-minute limit, so the run waits a few seconds or moves to another model. The line says which model and why.</li>
+    <li><b>A model ran out of today's tokens.</b> The run moves its work to a model that still has budget instead of waiting for the reset.</li>
     <li><b>The Codespace stopped.</b> Codespaces stop after about 30 idle minutes. Open it again from github.com/codespaces. The app restarts by itself and your projects are still there.</li>
-    <li><b>Closed book scores near the top.</b> The questions test general knowledge, not this paper. Edit them around facts only this paper can give, then lock and answer again.</li>
   </ul>
 
-  <h2>How to read the result</h2>
-  <p>The test compares answers from three kinds of material: one paragraph about the paper (closed book), a one-pass summary, and the verified ledger. A blind grader scores each answer from 0 to 2 and flags overclaims, where something unsupported is presented as established. A good ledger beats the summary and overclaims less. The questions, ledger and grades all come from models of one family, so treat the scores as a screen and read the overclaims yourself.</p>
+  <h2>Optional: test whether the ledger helps</h2>
+  <p>The app can also run the test from <em>Answering to Two Parties</em> (Study 1). An independent agent writes ten questions with gold answers, which you check and lock. Then answers from one paragraph about the paper, a one-pass summary and the ledger are graded blind from 0 to 2, with overclaims flagged. Questions, ledger and grades all come from models of one family, so treat the scores as a screen and read the overclaims yourself.</p>
+  </div>
 
-  <footer class="small">Ledger Lab implements the protocol from <em>Answering to Two Parties</em> (Study 1). Free-plan limits as measured from Groq's headers, November 2026.</footer>
+  <footer class="small">Ledger Lab implements the claim-ledger protocol from <em>Answering to Two Parties</em>. The replay and the kit on this page come from a live run on one free Groq key, <span id="runDate">November 2026</span>.</footer>
 </main>
+
+<dialog id="dlg"><div class="dh"><b id="dlgT"></b><button class="btn small" id="dlgX">Close</button></div><div class="db" id="dlgB"></div></dialog>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" : String(n ?? 0));
+const short = (m) => String(m || "").replace("openai/", "").replace("qwen/", "");
+const EST = ["PROVEN", "SHOWN", "CODE_FACT", "MEASURED", "DERIVED", "upheld_claim", "passed"];
+const NOT = ["ASSERTED", "ASSUMED_EXPLICIT", "ASSUMED_IMPLICIT", "claim_narrowed", "open"];
+const chip = (s) => (EST.includes(s) ? "est" : NOT.includes(s) ? "notest" : ["CONTESTED", "claim_downgraded", "failed"].includes(s) ? "cont" : "auth");
+const NODES = [
+  ["paper", "Read the paper", "READ", "t-read"], ["code", "Read the code", "READ", "t-read"], ["checks", "Run checks", "CHECK", "t-read"],
+  ["attack", "Attack", "ATTACK", "t-attack"], ["settle", "Settle", "SETTLE", "t-settle"], ["package", "Package the kit", "PACK", "t-pack"],
+];
+const PH = { paper: "paper", code: "code", checks: "checks", attack: "attack", settle: "settle", card: "package", kit: "package" };
+const STAGE_NODE = { extract: "paper", challenge: "attack", adjudicate: "settle", render: "package" };
+const TITLES = { extract: "Read and check", challenge: "Attack", adjudicate: "Settle", render: "Package the kit" };
+const KIT = [
+  ["transfer-card.md", "Transfer card", "What the method needs, what must not change, a go / no-go gate, the expected gain and where it breaks. Every line cites ledger ids."],
+  ["reuse-checklist.md", "Reuse checklist", "Tick through it before you reuse the method: assumptions to confirm, what you can rely on, what to treat with care."],
+  ["code-map.md", "Code map", "What the authors' code does, file by file with line numbers, and every place it differs from the paper."],
+  ["method_digest.md", "Method digest", "The whole ledger as compact text. Give it to an assistant instead of the paper."],
+  ["author-questions.md", "Author questions", "What only the authors can settle, with what happens if they never answer."],
+  ["ledger.yaml", "Claim ledger", "Every claim and assumption with its quote, status, evidence and challenges. The source of everything else."],
+];
+let RUN = null, timer = null, idx = 0, S = null;
+
+function fresh() {
+  return { nodes: Object.fromEntries(NODES.map(([id]) => [id, { st: "pending", i: 0, n: 0, line: "" }])),
+    claims: 0, assumptions: 0, challenges: 0, tokens: 0, secs: 0, codeFacts: 0, verified: 0, res: {}, waitEl: null, waits: 0 };
+}
+function drawFlow() {
+  $("#flow").innerHTML = NODES.map(([id, t], k) => `<div class="node" id="n-${id}"><div class="nh"><span class="num">${k + 1}</span>${t}<span class="ns"></span></div><div class="nbar"><div class="nfill"></div></div><div class="nl"></div></div>`).join("");
+  $("#ctrs").innerHTML = [["claims", "claims"], ["assumptions", "assumptions"], ["challenges", "challenges"], ["tokens", "tokens used"], ["secs", "minutes of real time"]]
+    .map(([k, l]) => `<div class="ctr"><div class="v" id="c-${k}">0</div><div class="l">${l}</div></div>`).join("");
+}
+function paint() {
+  for (const [id] of NODES) {
+    const x = S.nodes[id], el = $(`#n-${id}`);
+    el.className = "node " + x.st;
+    el.querySelector(".nfill").style.width = (x.st === "done" ? 100 : x.n ? (100 * x.i) / x.n : x.st === "running" ? 5 : 0) + "%";
+    el.querySelector(".ns").textContent = x.st === "done" ? "done" : x.st === "running" ? (x.n ? `${x.i}/${x.n}` : "…") : "";
+    el.querySelector(".nl").textContent = x.line;
+  }
+  $("#c-claims").textContent = S.claims; $("#c-assumptions").textContent = S.assumptions; $("#c-challenges").textContent = S.challenges;
+  $("#c-tokens").textContent = fmtK(S.tokens); $("#c-secs").textContent = `${Math.floor(S.secs / 60)}:${String(Math.floor(S.secs % 60)).padStart(2, "0")}`;
+}
+function add(html, e) {
+  const f = $("#feed"), w = document.createElement("div");
+  w.innerHTML = html; const el = w.firstElementChild;
+  const t = document.createElement("span"); t.className = "t"; t.textContent = e.clock || ""; el.prepend(t);
+  f.append(el); f.scrollTop = f.scrollHeight; return el;
+}
+function apply(e, quiet) {
+  const d = e.d || {};
+  S.secs = e.s; S.tokens = e.tok ?? S.tokens;
+  if (e.k !== "wait") S.waitEl = null;
+  if (e.k === "start") {
+    const id = STAGE_NODE[d.stage]; if (id) S.nodes[id].st = "running";
+    if (!quiet) add(`<div class="ev wide"><div class="body"><b>${esc(TITLES[d.stage] || d.stage)}</b><div class="small">${esc(e.m)}</div></div></div>`, e);
+  } else if (e.k === "step") {
+    const node = PH[d.phase];
+    const order = NODES.map((n) => n[0]);
+    for (const id of order.slice(0, order.indexOf(node))) if (S.nodes[id].st !== "done" && STAGE_NODE[d.stage] && order.indexOf(id) >= order.indexOf(STAGE_NODE[d.stage])) S.nodes[id].st = "done";
+    const x = S.nodes[node]; x.st = "running"; if (d.n) { x.i = d.i; x.n = d.n; }
+    if (d.claims != null) S.claims = d.claims; if (d.assumptions != null) S.assumptions = d.assumptions;
+    if (d.challenges != null) S.challenges = d.challenges; if (d.verified != null) S.verified = d.verified;
+    const items = d.items || [];
+    if (node === "paper") x.line = `${S.claims} claims · ${S.assumptions} assumptions`;
+    if (node === "code") { S.codeFacts += items.length; x.line = `${S.codeFacts} code facts`; }
+    if (node === "checks") x.line = items.length ? `${items.filter((i) => i.status === "passed").length} of ${items.length} passed` : "writing the script";
+    if (node === "attack") x.line = `${S.challenges} challenges · ${S.verified} held`;
+    if (node === "settle") { items.filter((i) => i.sec === "challenge").forEach((i) => (S.res[i.status] = (S.res[i.status] || 0) + 1));
+      x.line = [["upheld_claim", "upheld"], ["claim_narrowed", "narrowed"], ["claim_downgraded", "downgraded"], ["to_author", "to authors"]].filter(([k]) => S.res[k]).map(([k, w]) => `${S.res[k]} ${w}`).join(" · "); }
+    if (node === "package") x.line = d.phase === "kit" ? "kit ready" : "writing the card";
+    if (!quiet) {
+      const tg = NODES.find((n) => n[0] === node) || NODES[0];
+      const li = items.slice(0, 3).map((i) => `<li><span class="chip ${chip(i.status)}">${esc(i.change && i.change !== "new" ? i.change : i.status || i.sec)}</span> <code>${esc(i.id)}</code> ${esc(i.text)}</li>`).join("")
+        + (items.length > 3 || d.more ? `<li class="small">…and ${items.length - 3 + (d.more || 0)} more</li>` : "");
+      add(`<div class="ev"><span class="tag ${tg[3]}">${tg[2]}</span><div class="body"><div>${esc(e.m)}</div>${li ? `<ul class="items">${li}</ul>` : ""}</div></div>`, e);
+    }
+  } else if (e.k === "think") {
+    if (!quiet) add(`<div class="ev think"><span class="tag">THINK</span><div class="body">${esc(short(d.model))}: ${esc(e.m)}</div></div>`, e);
+  } else if (e.k === "wait") {
+    S.waits += 1;
+    if (!quiet) {
+      const html = `<span class="tag t-wait">WAIT</span><div class="body small">Pausing for Groq's free-plan limits${S.waits > 1 ? ` (${S.waits} pauses so far)` : ""}: ${esc(e.m)}</div>`;
+      if (S.waitEl) S.waitEl.innerHTML = `<span class="t">${e.clock}</span>` + html; else S.waitEl = add(`<div class="ev">${html}</div>`, e);
+    }
+  } else if (e.k === "result") {
+    const id = STAGE_NODE[d.stage];
+    NODES.filter(([n]) => (d.stage === "extract" ? ["paper", "code", "checks"] : [id]).includes(n)).forEach(([n]) => (S.nodes[n].st = "done"));
+    if (d.stage === "render") S.nodes.package.line = d.numbers?.compression ? `digest ${d.numbers.compression}× smaller` : "kit ready";
+    if (!quiet) add(`<div class="ev result wide"><div class="body"><b>What happened · ${esc(TITLES[d.stage] || d.stage)}</b>${esc(e.m)}</div></div>`, e);
+  }
+}
+const pace = (e) => ({ start: 900, step: 520, think: 380, wait: 160, result: 1500 }[e.k] || 300);
+function reset() { clearTimeout(timer); idx = 0; S = fresh(); $("#feed").innerHTML = ""; $("#feed").classList.toggle("nothink", !$("#think").checked); paint(); }
+function play() {
+  if (!RUN) return;
+  reset(); $("#play").textContent = "Replay";
+  const next = () => { if (idx >= RUN.events.length) return; const e = RUN.events[idx++]; apply(e, false); paint(); timer = setTimeout(next, pace(e)); };
+  next();
+}
+function skip() {
+  if (!RUN) return;
+  clearTimeout(timer);
+  if (idx === 0) reset();
+  while (idx < RUN.events.length) { const e = RUN.events[idx++]; apply(e, !(e.k === "result" || e.k === "start")); }
+  paint(); $("#play").textContent = "Replay";
+}
+async function view(file, title) {
+  $("#dlgT").textContent = title + " · " + file;
+  $("#dlgB").innerHTML = "<p class='small'>Loading…</p>"; $("#dlg").showModal();
+  try {
+    const txt = await (await fetch("example/" + file)).text();
+    $("#dlgB").innerHTML = file.endsWith(".md") && window.marked ? marked.parse(txt) : `<pre style="white-space:pre-wrap;font:12px/1.5 var(--mono)">${esc(txt)}</pre>`;
+  } catch { $("#dlgB").innerHTML = "<p>Could not load the file.</p>"; }
+}
+async function init() {
+  drawFlow(); S = fresh(); paint();
+  $("#play").onclick = play; $("#skip").onclick = skip;
+  $("#think").onchange = () => $("#feed").classList.toggle("nothink", !$("#think").checked);
+  $("#dlgX").onclick = () => $("#dlg").close();
+  $("#kit").innerHTML = KIT.map(([f, t, p]) => `<div class="card"><h3>${t}</h3><p>${p}</p><button class="btn small" data-f="${f}" data-t="${t}">Open the real one</button></div>`).join("");
+  document.querySelectorAll("#kit [data-f]").forEach((b) => (b.onclick = () => view(b.dataset.f, b.dataset.t)));
+  try { RUN = await (await fetch("example/run.json")).json(); } catch { $("#meta").textContent = "The replay could not load."; return; }
+  const m = RUN.meta, st = RUN.stats;
+  $("#meta").textContent = `${m.paper_chars.toLocaleString()} characters of paper · ${m.code_files} code files · commit ${m.commit} · ${m.keys} free key`;
+  const rm = Math.max(1, Math.round(m.minutes)); $("#realMin").textContent = `${rm} minute${rm === 1 ? "" : "s"}`;
+  $("#tBuild").textContent = `about ${Math.round(st.spent.build_tokens / 10000) * 10}K`;
+  $("#tMin").textContent = `about ${Math.round(m.minutes)} minutes`;
+  $("#runDate").textContent = m.date;
+  const o = st.output_tokens, sizes = [["Paper and code", st.input.tokens, "src"], ["Ledger (YAML)", o["ledger.yaml"], ""], ["Method digest", o["method_digest.md"], "out"], ["Reuse checklist", o["reuse-checklist.md"], "out"], ["Transfer card", o["transfer-card.md"], "out"]].filter((r) => r[1]);
+  const mx = Math.max(...sizes.map((r) => r[1]));
+  $("#sizes").innerHTML = sizes.map(([l, v, c]) => `<div class="row"><span>${l}</span><div class="bar ${c}" style="width:${Math.max(1, (100 * v) / mx)}%"></div><span class="num2">${fmtK(v)}</span></div>`).join("");
+  const c = st.compression;
+  $("#sizeNote").innerHTML = `Tokens, at about 4 characters each. The digest is <b>${c.digest_vs_source}×</b> smaller than the paper and code, so an assistant that reads it instead saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens every time. The build pays for itself after about <b>${c.reads_to_pay_back_build}</b> reads.`;
+  const bs = ["extract", "challenge", "adjudicate", "render"].filter((s) => st.spent.by_stage[s]);
+  const mt = Math.max(...bs.map((s) => st.spent.by_stage[s]));
+  $("#spent").innerHTML = bs.map((s) => `<div class="row"><span>${TITLES[s]}</span><div class="bar stg" style="width:${Math.max(1, (100 * st.spent.by_stage[s]) / mt)}%"></div><span class="num2">${fmtK(st.spent.by_stage[s])}</span></div>`).join("");
+  const mins = Object.values(st.spent.minutes_by_stage).reduce((a, b) => a + (b || 0), 0);
+  $("#spentNote").innerHTML = `${fmtK(st.spent.build_tokens)} tokens in ${st.spent.calls} requests over ${Math.max(1, Math.round(mins))} minute${Math.round(mins) > 1 ? "s" : ""}, spread across ${Object.keys(st.spent.by_model).map(short).join(", ")}. Most of the time is spent waiting out the per-minute limit, not computing.`;
+}
+init();
+</script>
 </body>
 </html>

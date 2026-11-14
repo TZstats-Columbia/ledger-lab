@@ -9,10 +9,10 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">◆</span> Ledger Lab <span class="sub">build a verified claim ledger, then test it</span></div>
+  <div class="brand"><span class="logo">◆</span> Ledger Lab <span class="sub">a paper and its code in, a verified ledger and transfer kit out</span></div>
   <div class="keybox">
-    <input id="key" type="password" placeholder="Groq API key (gsk_…); several keys: separate with commas" autocomplete="off" spellcheck="false">
-    <select id="model"></select>
+    <input id="key" type="password" placeholder="Groq API key (gsk_…); several keys: separate with commas" autocomplete="off" spellcheck="false" aria-label="Groq API key">
+    <select id="model" aria-label="Main model"></select>
     <button id="checkKey" class="ghost">Check key</button>
     <span id="keyStatus" class="pill muted">no key</span>
   </div>
@@ -38,13 +38,20 @@
 
 <template id="tpl-home">
   <section class="hero">
-    <h1>Is this paper's method something you can trust and reuse?</h1>
-    <p>Give Ledger Lab a paper and its code. Agents on Groq extract every claim, check what they can by running the authors' code, attack their own ledger, and settle what the evidence allows. Then a blind test, the protocol from <em>Answering to Two Parties</em>, tells you whether the ledger is any good.</p>
-    <ol class="steps">
-      <li><b>Build</b><span>extract and check → adversary → adjudicate → packet</span></li>
-      <li><b>Test</b><span>questions with gold answers → arms answer → blind grading</span></li>
-      <li><b>Try</b><span>describe your own problem → does the method transfer?</span></li>
+    <h1>A paper and its code in. A verified ledger and a transfer kit out.</h1>
+    <p>Paste a paper link or PDF and the authors' code. Agents on Groq read every part, record each claim with its quote, run the authors' code to check what they can, attack their own ledger and settle what the evidence allows. You get the ledger back, plus a transfer card, a reuse checklist and a code map.</p>
+    <ol class="flowmini" aria-label="What happens">
+      <li><b>Read</b><span>paper and code, part by part</span></li>
+      <li><b>Check</b><span>run the authors' code</span></li>
+      <li><b>Attack</b><span>a second agent tries to break claims</span></li>
+      <li><b>Settle</b><span>uphold, narrow or downgrade</span></li>
+      <li><b>Package</b><span>transfer card, checklist, code map</span></li>
     </ol>
+  </section>
+  <section class="card" id="samples" hidden>
+    <h2>No key yet? Watch a saved run</h2>
+    <p class="muted small">A finished build shipped with the app. It replays step by step in the same view a live build uses, then shows the ledger and the transfer kit. No key and no tokens needed.</p>
+    <div id="sampleList" class="samples"></div>
   </section>
   <section class="card" id="newForm">
     <h2>New paper</h2>
@@ -68,63 +75,77 @@
         <summary>Already have a ledger? (skips the build)</summary>
         <label class="file">ledger.yaml <input type="file" name="ledger" accept=".yaml,.yml"></label>
       </details>
-      <p class="note">The checks run the authors' code and scripts the agents write, on this machine or Codespace. Use papers whose code you would be willing to run yourself.</p>
-      <button class="primary" type="submit">Create project</button>
-      <span id="createStatus" class="muted"></span>
+      <p class="note">The checks run the authors' code and scripts the agents write, in this Codespace or on this machine. Use papers whose code you would be willing to run yourself. A build takes about 15 minutes on one free key.</p>
+      <button class="primary" type="submit">Build the ledger</button>
+      <span id="createStatus" class="muted" role="status"></span>
     </form>
   </section>
 </template>
 
 <template id="tpl-project">
   <section class="phead">
-    <div>
+    <div class="ptitle">
       <h1 id="pName"></h1>
       <div id="pMeta" class="muted small"></div>
     </div>
-    <div class="cost"><div class="muted small">Groq spend</div><div id="pCost" class="big">$0.00</div><div id="pTokens" class="muted small"></div></div>
-  </section>
-
-  <section class="pipeline">
-    <div class="lane">
-      <div class="lane-h"><span>1 · Build the ledger</span><button class="primary" data-run="build">Build ledger</button></div>
-      <div class="stages" id="buildStages"></div>
-    </div>
-    <div class="lane">
-      <div class="lane-h"><span>2 · Test the ledger</span>
-        <span><button class="ghost" data-run="questions">Write the test</button> <button class="primary" data-run="evaluate">Answer and grade</button></span></div>
-      <div class="stages" id="evalStages"></div>
-    </div>
-    <div class="runbar">
+    <div class="runctl">
+      <span id="sampleBadge" class="pill muted" hidden title="A finished build shipped with the app. It replays; it does not call Groq.">saved sample</span>
       <span id="runState" class="pill muted">idle</span>
+      <button id="replayBtn" class="primary" hidden>Replay the run</button>
+      <button id="buildBtn" class="primary">Build the ledger</button>
       <button id="stopBtn" class="danger ghost" hidden>Stop</button>
-      <details class="opts"><summary>Options</summary>
-        <label>Harness <select id="optHarness">
-          <option value="auto">auto (lean on the free plan)</option>
-          <option value="lean">lean: every request under 8K tokens, rotate models</option>
-          <option value="full">full: long context (Developer plan)</option></select></label>
-        <label>Test questions <select id="optN"><option value="">auto (10 lean, 25 full)</option><option>10</option><option>15</option><option>25</option></select></label>
-        <label>Max agent turns per step <input id="optTurns" type="number" value="90" min="20" max="200"> <span class="muted small">(lean mode uses 2.5× as many, each small)</span></label>
-        <label>Second grader <select id="optGrader"><option value="">none</option></select></label>
-        <label><input id="optReanswer" type="checkbox"> answer again (overwrite existing answers)</label>
-        <div id="optArms"></div>
-      </details>
     </div>
+  </section>
+  <div id="planNote" class="banner" hidden></div>
+
+  <section class="flow" id="flow" aria-label="Pipeline"></section>
+
+  <section class="counters" id="counters"></section>
+
+  <section class="now" id="now" hidden>
+    <div class="now-h"><span class="livedot"></span><span id="nowText"></span></div>
+    <div class="now-think" id="nowThink" hidden></div>
   </section>
 
   <nav class="tabs" id="tabs">
-    <button data-tab="log" class="on">Live log</button>
+    <button data-tab="activity" class="on">Activity</button>
+    <button data-tab="overview">Overview</button>
+    <button data-tab="card">Transfer card</button>
+    <button data-tab="checklist">Reuse checklist</button>
+    <button data-tab="codemap">Code map</button>
     <button data-tab="ledger">Ledger</button>
-    <button data-tab="authorq">Author questions</button>
-    <button data-tab="eval">Evaluate</button>
-    <button data-tab="try">Try it</button>
+    <button data-tab="more">Digest and questions</button>
+    <button data-tab="eval">Test it (optional)</button>
     <button data-tab="files">Files</button>
   </nav>
-  <section id="tab-log" class="tab on"><div id="log" class="log"></div></section>
+  <section id="tab-activity" class="tab on">
+    <div class="feedbar">
+      <label class="small"><input type="checkbox" id="showThink" checked> show model thinking</label>
+      <label class="small"><input type="checkbox" id="showRaw"> raw log</label>
+    </div>
+    <div id="feed" class="feed" aria-live="polite"></div>
+    <div id="log" class="log" hidden></div>
+  </section>
+  <section id="tab-overview" class="tab"></section>
+  <section id="tab-card" class="tab"></section>
+  <section id="tab-checklist" class="tab"></section>
+  <section id="tab-codemap" class="tab"></section>
   <section id="tab-ledger" class="tab"></section>
-  <section id="tab-authorq" class="tab"></section>
+  <section id="tab-more" class="tab"></section>
   <section id="tab-eval" class="tab"></section>
-  <section id="tab-try" class="tab"></section>
   <section id="tab-files" class="tab"></section>
+
+  <details class="opts card"><summary>Options</summary>
+    <label>Harness <select id="optHarness">
+      <option value="auto">auto (lean on the free plan)</option>
+      <option value="lean">lean: every request under 8K tokens, rotate models</option>
+      <option value="full">full: long context (Developer plan)</option></select></label>
+    <label>Test questions <select id="optN"><option value="">auto (10 lean, 25 full)</option><option>10</option><option>15</option><option>25</option></select></label>
+    <label>Max agent turns per step <input id="optTurns" type="number" value="90" min="20" max="200"> <span class="muted small">(full harness only)</span></label>
+    <label>Second grader <select id="optGrader"><option value="">none</option></select></label>
+    <label><input id="optReanswer" type="checkbox"> answer again (overwrite existing answers)</label>
+    <div id="optArms"></div>
+  </details>
 </template>
 
 <dialog id="viewer"><div class="vhead"><b id="vTitle"></b><button id="vClose" class="ghost">Close</button></div><pre id="vBody"></pre></dialog>

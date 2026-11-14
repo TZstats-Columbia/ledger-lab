@@ -5,9 +5,18 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const md = (s) => (window.marked ? marked.parse(s || "") : `<pre>${esc(s)}</pre>`);
 const EST = ["PROVEN", "SHOWN", "CODE_FACT", "MEASURED", "DERIVED"];
 const NOTEST = ["ASSERTED", "ASSUMED_EXPLICIT", "ASSUMED_IMPLICIT"];
-const chipClass = (s) => (EST.includes(s) ? "est" : NOTEST.includes(s) ? "notest" : s === "CONTESTED" ? "cont" : "auth");
+const chipClass = (s) => {
+  s = String(s || "");
+  if (EST.includes(s) || ["upheld_claim", "passed"].includes(s)) return "est";
+  if (NOTEST.includes(s) || ["claim_narrowed", "open"].includes(s)) return "notest";
+  if (["CONTESTED", "claim_downgraded", "failed"].includes(s)) return "cont";
+  return "auth";
+};
+const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" : String(n ?? 0));
+const short = (m) => String(m || "").replace("openai/", "").replace("qwen/", "");
 
-let CFG = null, CUR = null, ES = null, STATE = null, keyInfo = null;
+let CFG = null, CUR = null, ES = null, STATE = null, keyInfo = null, LIVE = null, TICK = null;
+let EVENTS = [], REPLAY = null;          // a saved sample's events, and the replay in progress
 const store = {
   get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
@@ -28,6 +37,41 @@ async function api(path, opts = {}) {
   return ct.includes("json") ? r.json() : r.text();
 }
 
+// ------------------------------------------------------------------ the pipeline, in plain words
+// The build has four stages; the first one does three things, so the view shows six steps.
+const NODES = [
+  { id: "paper", stage: "extract", title: "Read the paper", tag: "READ",
+    what: "An agent reads the paper part by part and records every claim and assumption, each with a short quote." },
+  { id: "code", stage: "extract", title: "Read the code", tag: "CODE",
+    what: "It reads the authors' code and records what the code really does, with file and line numbers." },
+  { id: "checks", stage: "extract", title: "Run checks", tag: "CHECK",
+    what: "It writes a short script that calls the authors' own functions, to test central claims." },
+  { id: "attack", stage: "challenge", title: "Attack", tag: "ATTACK",
+    what: "A second agent tries to break each claim: overreach, missing evidence, paper and code disagreeing." },
+  { id: "settle", stage: "adjudicate", title: "Settle", tag: "SETTLE",
+    what: "Each challenge is weighed against the evidence: the claim is upheld, narrowed, downgraded, or sent to the authors." },
+  { id: "package", stage: "render", title: "Package the kit", tag: "PACK",
+    what: "The ledger becomes a transfer card, a reuse checklist and a code map you can download." },
+];
+const PHASE_NODE = { paper: "paper", code: "code", checks: "checks", attack: "attack", settle: "settle", card: "package", kit: "package" };
+const STAGE_START = {
+  extract: "The agent starts reading. Each part of the paper becomes ledger items with quotes; then the code, then checks.",
+  challenge: "A second agent now attacks the ledger, a few claims at a time, looking for claims the evidence does not carry.",
+  adjudicate: "Each challenge is now settled against the paper, the code and the checks.",
+  render: "The ledger is turned into the transfer kit.",
+  questions: "An independent agent, which never sees the ledger, writes test questions with gold answers.",
+  answer: "Each arm answers the same questions from its own material only.",
+  grade: "A blind grader scores every answer from 0 to 2 and flags overclaims.",
+};
+
+function freshLive() {
+  const nodes = {};
+  NODES.forEach((n) => (nodes[n.id] = { status: "pending", i: 0, n: 0, line: "" }));
+  return { nodes, counters: { claims: 0, assumptions: 0, checks: 0, checks_passed: 0, challenges: 0 },
+    codeFacts: 0, verified: 0, resolutions: {}, now: "", think: null, waitEl: null, waits: 0, waitSecs: 0,
+    curStage: null, runStart: null, lastT: null };
+}
+
 // ------------------------------------------------------------------ key and model
 async function init() {
   CFG = await api("/api/config");
@@ -45,12 +89,19 @@ async function init() {
   renderQuota(); scheduleQuota(false);
   const pid = location.hash.slice(1);
   pid ? openProject(pid) : showHome();
+  window.addEventListener("hashchange", () => {
+    const h = location.hash.slice(1);
+    if (h && h !== CUR) openProject(h);
+    else if (!h && CUR) showHome();
+  });
 }
+
+const hasKey = () => !!($("#key").value.trim() || CFG.key_in_env);
 
 function keyPill(text, cls) {
   const p = $("#keyStatus");
   if (text) { p.textContent = text; p.className = "pill " + cls; return; }
-  const has = $("#key").value.trim() || CFG.key_in_env;
+  const has = hasKey();
   const n = $("#key").value.trim().split(/[\s,;]+/).filter(Boolean).length;
   p.textContent = has ? (n ? (n > 1 ? `${n} keys entered` : "key entered")
     : (CFG.in_codespace ? (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from Codespace secrets` : "key from Codespace secret")
@@ -73,7 +124,6 @@ async function checkKey() {
 }
 
 // ------------------------------------------------------------------ today's budget bars
-const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" : String(n));
 async function renderQuota() {
   let q;
   try { q = await api("/api/quota"); } catch { return; }
@@ -82,9 +132,8 @@ async function renderQuota() {
   if (!rows.length) { el.innerHTML = "Check your key to see limits."; return; }
   el.className = "";
   el.innerHTML = rows.map(([name, m]) => {
-    const short = name.replace("openai/", "").replace("qwen/", "");
     if (!m.daily_budget) {
-      return `<div class="qm"><div class="qn"><span>${esc(short)}</span><span>paid plan</span></div>
+      return `<div class="qm"><div class="qn"><span>${esc(short(name))}</span><span>paid plan</span></div>
         <div class="qsub"><span>${fmtK(m.used_today)} tokens today</span><span>${m.tpm ? fmtK(m.tpm) + "/min" : ""}</span></div></div>`;
     }
     const left = Math.max(0, m.daily_budget - m.used_today);
@@ -92,7 +141,7 @@ async function renderQuota() {
     const cls = frac < 0.15 ? "low" : frac < 0.4 ? "mid" : "";
     const reset = m.rpd_reset_s ? ` · resets in ${m.rpd_reset_s > 3600 ? (m.rpd_reset_s / 3600).toFixed(1) + " h" : Math.round(m.rpd_reset_s / 60) + " min"}` : "";
     return `<div class="qm" title="Daily tokens are counted by Ledger Lab (Groq sends no daily-token header); use of the same key elsewhere is not included.">
-      <div class="qn"><span>${esc(short)}${m.keys > 1 ? ` <span class="muted">× ${m.keys} keys</span>` : ""}</span><span>${m.blocked_s > 0 ? "resting" : fmtK(left) + " left"}</span></div>
+      <div class="qn"><span>${esc(short(name))}${m.keys > 1 ? ` <span class="muted">× ${m.keys} keys</span>` : ""}</span><span>${m.blocked_s > 0 ? "resting" : fmtK(left) + " left"}</span></div>
       <div class="qtrack"><div class="qfill ${cls}" style="width:${(100 * frac).toFixed(1)}%"></div></div>
       <div class="qsub"><span>${fmtK(m.used_today)} / ${fmtK(m.daily_budget)} today</span>
         <span>${m.rpd_left != null ? m.rpd_left + " req left" : ""}</span></div>
@@ -111,48 +160,119 @@ async function loadProjects() {
   const ps = await api("/api/projects");
   $("#projects").innerHTML = ps.length ? ps.map((p) => `
     <li data-id="${p.id}" class="${CUR === p.id ? "on" : ""}">
-      <div>${esc(p.name || p.id)}</div>
-      <div class="dots">${CFG.stages.map((s) => `<span class="dot ${p.stages[s] || ""}" title="${CFG.stage_titles[s]}: ${p.stages[s] || "pending"}"></span>`).join("")}</div>
+      <div>${esc(p.name || p.id)}${p.sample ? ' <span class="pill muted tiny">sample</span>' : ""}</div>
+      <div class="dots">${CFG.build_stages.map((s) => `<span class="dot ${p.stages[s] || ""}" title="${CFG.stage_titles[s]}: ${p.stages[s] || "pending"}"></span>`).join("")}</div>
     </li>`).join("") : `<li class="muted small">No projects yet.</li>`;
   $$("#projects li[data-id]").forEach((li) => (li.onclick = () => openProject(li.dataset.id)));
 }
 
 function showHome() {
-  CUR = null; location.hash = ""; if (ES) ES.close();
+  CUR = null; location.hash = ""; if (ES) ES.close(); clearInterval(TICK);
   $("#main").innerHTML = ""; $("#main").append($("#tpl-home").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.remove("on"));
+  showSamples();
   $("#createForm").onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     for (const k of ["paper", "code_zip", "ledger"]) { const f = fd.get(k); if (f && !f.name) fd.delete(k); }
     if (!fd.get("paper") && !fd.get("paper_url")) return ($("#createStatus").textContent = "Give the paper as a link or a PDF.");
-    $("#createStatus").textContent = "Downloading and reading the paper…";
+    const usingLedger = !!fd.get("ledger");
+    $("#createStatus").textContent = "Downloading the paper and the code…";
     $("button[type=submit]", ev.target).disabled = true;
     try {
       const r = await fetch("/api/projects", { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok) throw new Error(j.detail);
-      await loadProjects(); openProject(j.id);
+      await loadProjects();
+      await openProject(j.id);
+      if (!usingLedger) {
+        if (hasKey()) run(CFG.build_stages);
+        else banner("Paste your Groq key at the top, then click <b>Build the ledger</b>.", "warn");
+      }
     } catch (e) { $("#createStatus").textContent = e.message; $("button[type=submit]", ev.target).disabled = false; }
   };
 }
 
-async function openProject(pid) {
+async function showSamples() {
+  let ss = [];
+  try { ss = await api("/api/samples"); } catch { return; }
+  if (!ss.length || !$("#samples")) return;
+  $("#samples").hidden = false;
+  $("#sampleList").innerHTML = ss.map((x) => {
+    const m = x.summary || {};
+    const facts = [m.claims != null && `${m.claims} claims`, m.assumptions != null && `${m.assumptions} assumptions`,
+      m.challenges != null && `${m.challenges} challenges`, m.compression && `digest ${m.compression}× smaller than the paper and code`,
+      m.minutes && `${Math.round(m.minutes)} minutes on one free key`].filter(Boolean).join(" · ");
+    return `<div class="sample"><div><b>${esc(x.title)}</b><div class="muted small">${esc(facts)}</div></div>
+      <button class="primary" data-sample="${esc(x.name)}">Open and replay</button></div>`;
+  }).join("");
+  $$("[data-sample]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true; b.textContent = "Opening…";
+    try {
+      const r = await api(`/api/samples/${encodeURIComponent(b.dataset.sample)}/open`, { method: "POST" });
+      await loadProjects();
+      await openProject(r.id, { replay: true });
+    } catch (e) { b.disabled = false; b.textContent = "Open and replay"; $("#createStatus").textContent = e.message; }
+  }));
+}
+
+async function openProject(pid, opts = {}) {
+  stopReplay();
   CUR = pid; location.hash = pid;
   $("#main").innerHTML = ""; $("#main").append($("#tpl-project").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.toggle("on", li.dataset.id === pid));
   $$("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
-  $$("[data-run]").forEach((b) => (b.onclick = () => runGroup(b.dataset.run)));
+  $("#buildBtn").onclick = () => run(CFG.build_stages);
   $("#stopBtn").onclick = async () => { await api(`/api/projects/${pid}/stop`, { method: "POST" }); };
+  $("#showThink").onchange = () => $("#feed").classList.toggle("nothink", !$("#showThink").checked);
+  $("#showRaw").onchange = () => { $("#log").hidden = !$("#showRaw").checked; $("#feed").hidden = $("#showRaw").checked; };
   $("#optGrader").innerHTML = `<option value="">none</option>` + CFG.models.map((m) => `<option>${m}</option>`).join("");
-  $("#optArms").innerHTML = "Arms: " + Object.entries(CFG.arms).map(([a, l]) =>
+  $("#optArms").innerHTML = "Arms for the optional test: " + Object.entries(CFG.arms).map(([a, l]) =>
     `<label style="display:inline-block;margin-right:10px" title="${esc(l)}"><input type="checkbox" class="arm" value="${a}" checked> ${a}</label>`).join("");
   leanArms();
+  LIVE = freshLive();
+  buildFlow(); buildCounters();
   await refresh();
+  clearInterval(TICK);
+  TICK = setInterval(tickClock, 1000);
+  if (STATE.sample) {
+    if (ES) ES.close();
+    const txt = await api(`/api/projects/${pid}/file?path=events.jsonl`);
+    EVENTS = txt.split("\n").filter((x) => x.trim()).map((x) => JSON.parse(x));
+    $("#replayBtn").onclick = () => replayRun();
+    if (opts.replay) replayRun();
+    else { EVENTS.forEach((d) => { rawLine(d); handle(d); }); syncFlowWithState(); }
+    return;
+  }
   startEvents();
 }
 
-// On the free plan, default to the three arms that matter most (each arm costs a share of the daily budget).
+// ------------------------------------------------------------------ replaying a saved sample
+const PACE = { stage: 900, step: 650, think: 420, wait: 160, result: 1600, info: 200, warn: 300, error: 300 };
+function stopReplay() { if (REPLAY) { clearTimeout(REPLAY.timer); REPLAY = null; } }
+function replayRun() {
+  stopReplay();
+  LIVE = freshLive(); buildFlow(); buildCounters();
+  $("#feed").innerHTML = ""; $("#log").innerHTML = "";
+  showTab("activity");
+  $("#now").hidden = false; setNow("Replaying the saved run…");
+  const t0 = EVENTS.length ? new Date(EVENTS[0].t).getTime() : 0;
+  REPLAY = { i: 0, timer: null, t0, secs: 0 };
+  $("#replayBtn").textContent = "Replay from the start";
+  const next = () => {
+    if (!REPLAY) return;
+    if (REPLAY.i >= EVENTS.length) {
+      $("#now").hidden = true; REPLAY = null; syncFlowWithState(); updateCounters();
+      return;
+    }
+    const d = EVENTS[REPLAY.i++];
+    REPLAY.secs = (new Date(d.t).getTime() - t0) / 1000;
+    rawLine(d); handle(d); updateCounters();
+    REPLAY.timer = setTimeout(next, PACE[d.kind] ?? 120);
+  };
+  next();
+}
+
 function leanArms() {
   if (!keyInfo?.free_tier_likely) return;
   $$(".arm").forEach((c) => (c.checked = ["closed", "summary", "ledger"].includes(c.value)));
@@ -161,9 +281,15 @@ function leanArms() {
 async function refresh() {
   if (!CUR) return;
   STATE = await api(`/api/projects/${CUR}`);
-  renderHeader(); renderStages();
+  renderHeader(); syncFlowWithState(); updateCounters();
   const active = $("#tabs button.on")?.dataset.tab;
-  if (active && active !== "log") showTab(active);
+  if (active && active !== "activity") showTab(active);
+}
+
+function banner(html, cls = "") {
+  const b = $("#planNote");
+  if (!b) return;
+  b.innerHTML = html; b.className = "banner " + cls; b.hidden = !html;
 }
 
 function renderHeader() {
@@ -171,29 +297,291 @@ function renderHeader() {
   $("#pName").textContent = s.name;
   const links = (s.code_links_in_paper || []).length && !s.code_files ? ` · code links in the paper: ${s.code_links_in_paper.map(esc).join(", ")}` : "";
   $("#pMeta").innerHTML = `${(s.paper_chars || 0).toLocaleString()} characters of paper · ${s.code_files} code files · commit ${esc(s.commit)}${links}`;
-  const t = (s.usage || {})._total || { usd: 0, prompt: 0, completion: 0 };
-  $("#pCost").textContent = "$" + t.usd.toFixed(2);
-  $("#pTokens").textContent = `${((t.prompt + t.completion) / 1000).toFixed(0)}K tokens`;
   $("#runState").textContent = s.running ? "running" : "idle";
   $("#runState").className = "pill " + (s.running ? "run" : "muted");
   $("#stopBtn").hidden = !s.running;
-  $$("[data-run]").forEach((b) => (b.disabled = s.running));
+  const st = (x) => (s.stages[x] || {}).status;
+  const built = CFG.build_stages.every((x) => st(x) === "done");
+  const started = CFG.build_stages.some((x) => st(x));
+  const b = $("#buildBtn");
+  $("#replayBtn").hidden = !s.sample;
+  $("#sampleBadge").hidden = !s.sample;
+  b.hidden = s.running || built || s.sample;
+  b.textContent = started ? "Resume the build" : "Build the ledger";
+  b.disabled = s.running;
+  let dl = $("#kitBtn");
+  if (built && !dl) {
+    dl = document.createElement("a");
+    dl.id = "kitBtn"; dl.className = "btn primary"; dl.textContent = "Download the kit (.zip)";
+    dl.href = `/api/projects/${CUR}/kit.zip`;
+    $(".runctl").append(dl);
+  }
+  if (dl) dl.hidden = !built;
 }
 
-function renderStages() {
-  const card = (st) => {
-    const x = STATE.stages[st] || {};
-    const status = x.status || "pending";
-    const sum = x.error ? `<span style="color:var(--danger)">${esc(x.error)}</span>` : esc(x.summary || (status === "pending" ? "not run" : status));
-    return `<div class="stage ${status}"><div class="t"><span class="dot ${status}"></span>${CFG.stage_titles[st]}${x.minutes != null ? `<span class="muted small">${x.minutes} min</span>` : ""}</div>
-      <div class="s" title="${esc(x.summary || x.error || "")}">${sum}</div>
-      <button class="ghost re" data-stage="${st}" ${STATE.running ? "disabled" : ""}>run</button></div>`;
-  };
-  $("#buildStages").innerHTML = CFG.build_stages.map(card).join("");
-  $("#evalStages").innerHTML = CFG.eval_stages.map(card).join("");
-  $$(".stage .re").forEach((b) => (b.onclick = () => run([b.dataset.stage])));
+// ------------------------------------------------------------------ the flow diagram
+function buildFlow() {
+  $("#flow").innerHTML = NODES.map((n, k) => `
+    <div class="node pending" id="node-${n.id}">
+      <div class="nh"><span class="num">${k + 1}</span><span class="nt">${n.title}</span><span class="ns"></span></div>
+      <div class="nw">${n.what}</div>
+      <div class="nbar"><div class="nfill" style="width:0%"></div></div>
+      <div class="nl muted small"></div>
+    </div>${k < NODES.length - 1 ? '<div class="link"><span></span></div>' : ""}`).join("");
 }
 
+function paintNode(id) {
+  const x = LIVE.nodes[id], el = $(`#node-${id}`);
+  if (!el) return;
+  el.className = "node " + x.status;
+  const pct = x.status === "done" ? 100 : x.n ? Math.round((100 * x.i) / x.n) : x.status === "running" ? 6 : 0;
+  $(".nfill", el).style.width = pct + "%";
+  $(".ns", el).textContent = { pending: "", running: x.n ? `${x.i}/${x.n}` : "working", done: "done", skipped: "skipped",
+    error: "error", paused: "paused", stopped: "stopped" }[x.status] || "";
+  $(".nl", el).textContent = x.line || "";
+  const link = el.previousElementSibling;
+  if (link && link.classList.contains("link")) link.classList.toggle("on", x.status !== "pending");
+}
+const paintFlow = () => NODES.forEach((n) => paintNode(n.id));
+
+function setNode(id, patch) {
+  Object.assign(LIVE.nodes[id], patch);
+}
+
+// statuses the event stream cannot show (an error or pause found on reload) come from the project state
+function syncFlowWithState() {
+  if (!STATE) return;
+  for (const s of CFG.build_stages) {
+    const st = (STATE.stages[s] || {}).status;
+    const ids = NODES.filter((n) => n.stage === s).map((n) => n.id);
+    if (st === "done") ids.forEach((id) => { if (LIVE.nodes[id].status !== "skipped") setNode(id, { status: "done" }); });
+    if (["error", "paused", "stopped"].includes(st)) {
+      const cur = ids.find((id) => LIVE.nodes[id].status === "running") || ids.find((id) => LIVE.nodes[id].status !== "done") || ids[0];
+      setNode(cur, { status: st, line: (STATE.stages[s].error || st).slice(0, 140) });
+    }
+  }
+  if (STATE.code_files === 0 && LIVE.nodes.code.status === "pending") setNode("code", { status: "skipped", line: "no code given" });
+  paintFlow();
+}
+
+// ------------------------------------------------------------------ counters
+const COUNTERS = [
+  ["claims", "claims"], ["assumptions", "assumptions"], ["checks", "checks passed"], ["challenges", "challenges"],
+  ["tokens", "tokens used"], ["elapsed", "elapsed"],
+];
+function buildCounters() {
+  $("#counters").innerHTML = COUNTERS.map(([k, l]) => `<div class="ctr" id="ctr-${k}"><div class="v">0</div><div class="l">${l}</div></div>`).join("");
+}
+function setCtr(k, v) {
+  const el = $(`#ctr-${k} .v`);
+  if (el && el.textContent !== String(v)) { el.textContent = v; el.parentElement.classList.remove("bump"); void el.offsetWidth; el.parentElement.classList.add("bump"); }
+}
+function updateCounters() {
+  // while a saved run replays, count from the replayed events, not from the finished ledger
+  const h = !REPLAY && STATE?.health && !STATE.health.error ? STATE.health : null;
+  const c = LIVE.counters;
+  setCtr("claims", Math.max(c.claims, h?.claims || 0));
+  setCtr("assumptions", Math.max(c.assumptions, h?.assumptions || 0));
+  setCtr("checks", h ? `${h.checks_passed}/${h.checks}` : `${c.checks_passed}/${c.checks}`);
+  setCtr("challenges", Math.max(c.challenges, h?.challenges || 0));
+  const t = (STATE?.usage || {})._total || { prompt: 0, completion: 0 };
+  const share = REPLAY && EVENTS.length ? REPLAY.i / EVENTS.length : 1;
+  setCtr("tokens", fmtK(Math.round((t.prompt + t.completion) * share)));
+  tickClock();
+}
+function tickClock() {
+  if (!LIVE) return;
+  let secs = 0;
+  if (REPLAY) secs = REPLAY.secs;
+  else if (STATE?.running && LIVE.runStart) secs = (Date.now() - LIVE.runStart) / 1000;
+  else secs = CFG.build_stages.reduce((a, s) => a + 60 * ((STATE?.stages[s] || {}).minutes || 0), 0);
+  setCtr("elapsed", secs ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}` : "0:00");
+}
+
+// ------------------------------------------------------------------ the event stream
+const titleToStage = () => Object.fromEntries(Object.entries(CFG.stage_titles).map(([k, v]) => [v, k]));
+
+function startEvents() {
+  if (ES) ES.close();
+  $("#feed").innerHTML = ""; $("#log").innerHTML = "";
+  let wasRunning = null, refreshT = 0;
+  ES = new EventSource(`/api/projects/${CUR}/events?offset=0`);
+  ES.addEventListener("log", (e) => {
+    const d = JSON.parse(e.data);
+    rawLine(d);
+    handle(d);
+    if ((d.kind === "stage" || d.kind === "error" || d.kind === "result") && Date.now() - refreshT > 1500) { refreshT = Date.now(); refresh(); }
+  });
+  ES.addEventListener("tick", (e) => {
+    const d = JSON.parse(e.data);
+    if (wasRunning !== d.running) { scheduleQuota(d.running); renderQuota(); }
+    if (wasRunning !== null && wasRunning !== d.running) { refresh(); loadProjects(); }
+    if (d.running) refreshCost();
+    $("#now").hidden = !d.running;
+    wasRunning = d.running;
+  });
+}
+let costTimer = 0;
+async function refreshCost() {
+  if (Date.now() - costTimer < 6000) return;
+  costTimer = Date.now();
+  STATE = await api(`/api/projects/${CUR}`); renderHeader(); updateCounters();
+}
+
+function rawLine(d) {
+  const div = document.createElement("div");
+  div.className = d.kind;
+  div.innerHTML = `<span class="t">${d.t.slice(11)}</span> ${esc(d.msg)}`;
+  $("#log")?.append(div);
+}
+
+function evTime(d) { return new Date(d.t).getTime(); }
+
+function handle(d) {
+  const feed = $("#feed");
+  if (!feed || !LIVE) return;
+  const T2S = titleToStage();
+  const data = d.data || {};
+  if (d.kind !== "wait") LIVE.waitEl = null;
+  if (d.kind === "stage" && d.msg.startsWith("▶")) {
+    const title = d.msg.slice(2).replace(" (resuming)", "").trim();
+    const s = T2S[title];
+    if (!s) return;
+    if (!LIVE.runStart || LIVE.curStage === null) LIVE.runStart = evTime(d);
+    LIVE.curStage = s;
+    const ids = NODES.filter((n) => n.stage === s).map((n) => n.id);
+    ids.forEach((id) => setNode(id, { status: "pending", i: 0, n: 0, line: "" }));
+    if (ids.length) setNode(ids[0], { status: "running" });
+    if (s === "extract") { LIVE.codeFacts = 0; }
+    if (s === "adjudicate") LIVE.resolutions = {};
+    paintFlow();
+    addFeed(`<div class="ev stagehead"><div class="body"><b>${esc(title)}</b>${d.msg.includes("resuming") ? " (resuming)" : ""}<div class="muted small">${esc(STAGE_START[s] || "")}</div></div></div>`, d);
+    setNow(`${title}: starting`);
+    return;
+  }
+  if (d.kind === "stage" && d.msg.startsWith("✓")) {
+    const title = d.msg.slice(2).split(":")[0].trim();
+    const s = T2S[title];
+    NODES.filter((n) => n.stage === s).forEach((n) => { if (LIVE.nodes[n.id].status !== "skipped") setNode(n.id, { status: "done" }); });
+    if (s === "extract" && LIVE.nodes.code.status === "done" && !LIVE.nodes.code.n) setNode("code", { status: "skipped", line: "no code given" });
+    paintFlow();
+    if (s === CFG.build_stages[CFG.build_stages.length - 1]) LIVE.curStage = null;
+    return;
+  }
+  if (d.kind === "step") {
+    const node = PHASE_NODE[data.phase];
+    if (node) {
+      const order = NODES.map((n) => n.id);
+      order.slice(0, order.indexOf(node)).forEach((id) => {
+        const n = NODES.find((x) => x.id === id);
+        if (n.stage === NODES.find((x) => x.id === node).stage && ["running", "pending"].includes(LIVE.nodes[id].status))
+          setNode(id, { status: LIVE.nodes[id].n || id !== "code" ? "done" : "skipped" });
+      });
+      const patch = { status: "running" };
+      if (data.n) Object.assign(patch, { i: data.i, n: data.n });
+      if (data.claims != null) LIVE.counters.claims = data.claims;
+      if (data.assumptions != null) LIVE.counters.assumptions = data.assumptions;
+      if (data.challenges != null) LIVE.counters.challenges = data.challenges;
+      if (data.verified != null) LIVE.verified = data.verified;
+      const items = data.items || [];
+      if (node === "paper") patch.line = `${LIVE.counters.claims} claims · ${LIVE.counters.assumptions} assumptions`;
+      if (node === "code") { LIVE.codeFacts += items.length; patch.line = `${LIVE.codeFacts} code facts recorded`; }
+      if (node === "checks") {
+        if (items.length) {
+          const pass = items.filter((x) => x.status === "passed").length;
+          LIVE.counters.checks = items.length; LIVE.counters.checks_passed = pass;
+          patch.line = `${pass} of ${items.length} checks passed`;
+        } else patch.line = "writing the check script";
+      }
+      if (node === "attack") patch.line = `${LIVE.counters.challenges} challenges · ${LIVE.verified} claims held`;
+      if (node === "settle") {
+        items.filter((x) => x.sec === "challenge").forEach((x) => (LIVE.resolutions[x.status] = (LIVE.resolutions[x.status] || 0) + 1));
+        const R = LIVE.resolutions;
+        patch.line = [["upheld_claim", "upheld"], ["claim_narrowed", "narrowed"], ["claim_downgraded", "downgraded"], ["to_author", "to authors"]]
+          .filter(([k]) => R[k]).map(([k, w]) => `${R[k]} ${w}`).join(" · ") || "weighing challenges";
+      }
+      if (node === "package") patch.line = data.phase === "kit" ? "kit ready" : "writing the transfer card";
+      setNode(node, patch);
+      paintNode(node);
+      NODES.forEach((n) => paintNode(n.id));
+      updateCounters();
+      setNow(d.msg.charAt(0).toUpperCase() + d.msg.slice(1), data.where);
+    }
+    const tag = NODES.find((n) => n.id === node)?.tag || "STEP";
+    const items = (data.items || []).map((x) => `<li><span class="chip ${chipClass(x.status)}">${esc(x.change && x.change !== "new" ? x.change : x.status || x.sec)}</span>
+      <code>${esc(x.id)}</code>${x.target ? ` <span class="muted">on ${esc(x.target)}</span>` : ""} ${esc(x.text)}</li>`).join("")
+      + (data.more ? `<li class="muted">…and ${data.more} more</li>` : "");
+    addFeed(`<div class="ev step"><span class="tag t-${(node || "x")}">${tag}</span><div class="body"><div class="msg">${esc(d.msg)}</div>${items ? `<ul class="items">${items}</ul>` : ""}</div></div>`, d);
+    return;
+  }
+  if (d.kind === "think") {
+    LIVE.think = { text: d.msg, model: data.model };
+    const nt = $("#nowThink");
+    if (nt) { nt.hidden = false; nt.innerHTML = `<span class="tag t-think">THINKING</span> <b>${esc(short(data.model))}</b> ${esc(d.msg)}`; }
+    addFeed(`<div class="ev think"><span class="tag t-think">THINK</span><div class="body"><span class="muted">${esc(short(data.model))}${data.what ? " · " + esc(data.what) : ""}:</span> ${esc(d.msg)}</div></div>`, d);
+    return;
+  }
+  if (d.kind === "wait") {
+    const secs = waitSecs(d.msg);
+    if (LIVE.waitEl) {
+      LIVE.waits += 1; LIVE.waitSecs += secs;
+      LIVE.waitEl.innerHTML = waitHtml(d.msg);
+    } else {
+      LIVE.waits = 1; LIVE.waitSecs = secs;
+      LIVE.waitEl = addFeed(`<div class="ev wait">${waitHtml(d.msg)}</div>`, d);
+    }
+    setNow(`Waiting for Groq's rate limit: ${d.msg}`);
+    return;
+  }
+  if (d.kind === "result") {
+    const s = data.stage;
+    addFeed(`<div class="ev result"><div class="body"><div class="rh">What happened · ${esc(CFG.stage_titles[s] || s)}</div><p>${esc(d.msg)}</p></div></div>`, d);
+    if (s === "render") setNode("package", { status: "done", line: data.numbers?.compression ? `digest ${data.numbers.compression}× smaller than the source` : "kit ready" });
+    if (s === "extract" && data.numbers) {
+      Object.assign(LIVE.counters, { claims: data.numbers.claims, assumptions: data.numbers.assumptions });
+    }
+    paintFlow(); updateCounters();
+    return;
+  }
+  if (["warn", "error"].includes(d.kind)) {
+    addFeed(`<div class="ev ${d.kind}"><span class="tag t-${d.kind}">${d.kind === "warn" ? "NOTE" : "ERROR"}</span><div class="body">${esc(d.msg)}</div></div>`, d);
+    return;
+  }
+  if (d.kind === "info") {
+    addFeed(`<div class="ev info"><div class="body muted">${esc(d.msg)}</div></div>`, d);
+  }
+}
+
+function waitSecs(msg) {
+  const m = msg.match(/waiting (\d+(?:\.\d+)?)\s*(s|min|h)/) || msg.match(/resting it for (\d+(?:\.\d+)?)\s*(s|min|h)/);
+  if (!m) return 0;
+  return +m[1] * (m[2] === "min" ? 60 : m[2] === "h" ? 3600 : 1);
+}
+function waitHtml(msg) {
+  const tot = LIVE.waitSecs >= 60 ? `${Math.round(LIVE.waitSecs / 60)} min` : `${Math.round(LIVE.waitSecs)} s`;
+  return `<span class="tag t-wait">WAIT</span><div class="body"><span class="muted">Pausing for Groq's free-plan limits${LIVE.waits > 1 ? ` (${LIVE.waits} pauses, ${tot} so far)` : ""}. Latest: ${esc(msg)}</span></div>`;
+}
+
+function addFeed(html, d) {
+  const feed = $("#feed");
+  const atEnd = feed.scrollTop + feed.clientHeight >= feed.scrollHeight - 40;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = html;
+  const el = wrap.firstElementChild;
+  const t = document.createElement("span");
+  t.className = "t"; t.textContent = d.t.slice(11, 19);
+  el.prepend(t);
+  feed.append(el);
+  if (atEnd) feed.scrollTop = feed.scrollHeight;
+  return el;
+}
+
+function setNow(text, where) {
+  const el = $("#nowText");
+  if (el) el.textContent = text + (where ? ` (${where})` : "");
+}
+
+// ------------------------------------------------------------------ running
 function options() {
   return {
     max_turns: +$("#optTurns").value || 90,
@@ -201,104 +589,122 @@ function options() {
     rerun_answers: $("#optReanswer").checked,
     arms: $$(".arm:checked").map((c) => c.value),
     lean: $("#optHarness").value === "lean" ? true : $("#optHarness").value === "full" ? false
-      : keyInfo ? keyInfo.free_tier_likely : (STATE.lean ?? null),
+      : keyInfo ? keyInfo.free_tier_likely : (STATE?.lean ?? null),
     router_models: keyInfo ? keyInfo.router_models : undefined,
     n_questions: +$("#optN").value || undefined,
   };
 }
 
-async function runGroup(g) {
-  const stages = g === "build" ? CFG.build_stages : g === "questions" ? ["questions"] : ["answer", "grade"];
-  if (g === "evaluate" && !STATE.questions_locked) {
-    showTab("eval");
-    return alert("Lock the test questions first (Evaluate tab), so every arm answers the same test.");
-  }
-  run(stages);
-}
-
 async function run(stages) {
-  if (!$("#key").value.trim() && !CFG.key_in_env) return alert("Paste your Groq key at the top first.");
+  if (!hasKey()) return banner("Paste your Groq key at the top first.", "warn");
   const opts = options();
+  banner("");
   if (opts.lean !== false) {
     try {
       const pl = await api(`/api/projects/${CUR}/plan`, { method: "POST", json: { stages, options: opts, router_models: opts.router_models } });
-      if (!pl.fits && !confirm(`This needs about ${fmtK(pl.estimate.total)} tokens, but your key${pl.capacity.keys > 1 ? "s have" : " has"} about ` +
-        `${fmtK(pl.capacity.left)} left today on the free plan.\n\nIt will pause when the budget runs out and resume where it stopped ` +
-        `after the daily reset. A second key from another Groq organisation doubles the budget (paste both, separated by a comma).\n\nStart anyway?`)) return;
+      if (!pl.fits) banner(`This needs about <b>${fmtK(pl.estimate.total)}</b> tokens and your key${pl.capacity.keys > 1 ? "s have" : " has"} about <b>${fmtK(pl.capacity.left)}</b> left today. ` +
+        "It runs anyway: when the budget runs out it pauses, keeps its progress, and you can resume after the daily reset. A key from a second Groq organisation doubles the budget.", "warn");
     } catch { /* the plan is advice only */ }
   }
   try {
     await api(`/api/projects/${CUR}/run`, { method: "POST", json: { stages, model: $("#model").value, options: opts } });
-    showTab("log"); setTimeout(refresh, 600);
-  } catch (e) { alert(e.message); }
-}
-
-// ------------------------------------------------------------------ live log
-function startEvents() {
-  if (ES) ES.close();
-  $("#log").innerHTML = "";
-  let wasRunning = null;
-  ES = new EventSource(`/api/projects/${CUR}/events?offset=0`);
-  ES.addEventListener("log", (e) => {
-    const d = JSON.parse(e.data);
-    const div = document.createElement("div");
-    div.className = d.kind;
-    div.innerHTML = `<span class="t">${d.t.slice(11)}</span> ${esc(d.msg)}`;
-    const log = $("#log");
-    if (!log) return;
-    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-    log.append(div);
-    if (atEnd) log.scrollTop = log.scrollHeight;
-    if (d.kind === "stage" || d.kind === "error") refresh();
-  });
-  ES.addEventListener("tick", (e) => {
-    const d = JSON.parse(e.data);
-    if (wasRunning !== d.running) { scheduleQuota(d.running); renderQuota(); }
-    if (wasRunning !== null && wasRunning !== d.running) { refresh(); loadProjects(); }
-    if (d.running) refreshCost();
-    wasRunning = d.running;
-  });
-}
-let costTimer = 0;
-async function refreshCost() {
-  if (Date.now() - costTimer < 8000) return;
-  costTimer = Date.now();
-  STATE = await api(`/api/projects/${CUR}`); renderHeader();
+    showTab("activity"); $("#now").hidden = false; setNow("Starting…");
+    LIVE.runStart = Date.now(); LIVE.curStage = null;
+    setTimeout(refresh, 600);
+  } catch (e) { banner(esc(e.message), "bad"); }
 }
 
 // ------------------------------------------------------------------ tabs
 function showTab(t) {
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   $$(".tab").forEach((s) => s.classList.toggle("on", s.id === "tab-" + t));
-  ({ ledger: tabLedger, authorq: tabAuthorQ, eval: tabEval, try: tabTry, files: tabFiles }[t] || (() => {}))();
+  ({ overview: tabOverview, card: () => tabMd("card", "transfer-card.md", "The transfer card"),
+     checklist: () => tabMd("checklist", "reuse-checklist.md", "The reuse checklist"),
+     codemap: () => tabMd("codemap", "code-map.md", "The code map"), ledger: tabLedger, more: tabMore,
+     eval: tabEval, files: tabFiles }[t] || (() => {}))();
 }
+
+const kitHas = (f) => STATE.files.some((x) => x.path === `output/knowledge/${f}`);
+
+async function tabMd(tab, file, label) {
+  const el = $(`#tab-${tab}`);
+  if (!kitHas(file)) return (el.innerHTML = `<div class="empty">${label} appears here when <b>Package the kit</b> finishes.</div>`);
+  const txt = await api(`/api/projects/${CUR}/file?path=output/knowledge/${file}`);
+  el.innerHTML = `<div class="toolbar"><a class="btn ghost" href="/api/projects/${CUR}/file?path=output/knowledge/${file}" download="${file}">Download ${file}</a>
+    <a class="btn ghost" href="/api/projects/${CUR}/kit.zip">Download the whole kit</a></div><div class="md">${md(txt)}</div>`;
+}
+
+async function tabMore() {
+  const el = $("#tab-more");
+  if (!kitHas("method_digest.md")) return (el.innerHTML = `<div class="empty">The digest and the author questions appear when <b>Package the kit</b> finishes.</div>`);
+  const [dg, aq] = await Promise.all([
+    api(`/api/projects/${CUR}/file?path=output/knowledge/method_digest.md`),
+    api(`/api/projects/${CUR}/file?path=output/knowledge/author-questions.md`).catch(() => ""),
+  ]);
+  el.innerHTML = `<p class="muted small">The method digest is the whole ledger as compact text: give it to an assistant instead of the paper. The author questions are what only the authors can settle.</p>
+    <h3>Author questions</h3><div class="md">${md(aq)}</div><h3>Method digest</h3><div class="md">${md(dg)}</div>`;
+}
+
+async function tabOverview() {
+  const el = $("#tab-overview");
+  if (!STATE.health) return (el.innerHTML = `<div class="empty">The overview fills in as the build runs. Click <b>Build the ledger</b> to start.</div>`);
+  let s;
+  try { s = await api(`/api/projects/${CUR}/stats`); } catch (e) { return (el.innerHTML = `<div class="empty">${esc(e.message)}</div>`); }
+  const h = s.ledger || {};
+  const o = s.output_tokens || {};
+  const sizes = [["Paper and code", s.input.tokens, "sz-src"], ["Ledger (YAML)", o["ledger.yaml"]], ["Method digest", o["method_digest.md"], "sz-dig"],
+    ["Reuse checklist", o["reuse-checklist.md"]], ["Transfer card", o["transfer-card.md"], "sz-card"]].filter((r) => r[1]);
+  const maxS = Math.max(...sizes.map((r) => r[1]), 1);
+  const st = s.spent.by_stage, bs = CFG.build_stages.filter((x) => st[x]);
+  const maxT = Math.max(...bs.map((x) => st[x]), 1);
+  const mods = Object.entries(s.spent.by_model || {}).sort((a, b) => b[1] - a[1]);
+  const maxM = Math.max(...mods.map((m) => m[1]), 1);
+  const order = [...EST, "AUTHOR_ATTESTED", "AUTHOR_PROXY", ...NOTEST, "CONTESTED"];
+  const statuses = order.filter((x) => (h.by_status || {})[x]);
+  const maxN = Math.max(...statuses.map((x) => h.by_status[x]), 1);
+  const c = s.compression;
+  el.innerHTML = `
+    <div class="metrics">
+      ${metric(fmtK(s.input.tokens), "tokens of paper and code in")}
+      ${metric(h.claims ?? 0, "claims")}${metric(h.assumptions ?? 0, "assumptions")}
+      ${metric(Math.round((h.established_share || 0) * 100) + "%", "established")}
+      ${metric(c.digest_vs_source ? c.digest_vs_source + "×" : "–", "smaller: digest vs source")}
+      ${metric(fmtK(s.spent.build_tokens), "tokens to build")}
+    </div>
+    <div class="grid2">
+      <div class="card bars"><h3 class="h0">Size: what went in, what came out</h3>
+        ${sizes.map(([l, v, cls]) => `<div class="row"><span class="name">${l}</span><div class="bar sz ${cls || ""}" style="width:${Math.max(1, (100 * v) / maxS)}%"></div><span>${fmtK(v)}</span></div>`).join("")}
+        <p class="small muted">Tokens, at about 4 characters per token. ${c.tokens_saved_per_read ? `An assistant that reads the digest instead of the paper and code saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens every time${c.reads_to_pay_back_build ? `, so the build pays for itself after about <b>${c.reads_to_pay_back_build}</b> reads` : ""}.` : ""}</p>
+      </div>
+      <div class="card bars"><h3 class="h0">Tokens spent, by step</h3>
+        ${bs.map((x) => `<div class="row"><span class="name">${CFG.stage_titles[x]}</span><div class="bar" style="width:${(100 * st[x]) / maxT}%;background:var(--accent)"></div><span>${fmtK(st[x])}</span></div>`).join("") || `<p class="muted small">No tokens spent yet.</p>`}
+        ${mods.length ? `<h3>By model</h3>` + mods.map(([m, v]) => `<div class="row"><span class="name">${esc(short(m))}</span><div class="bar" style="width:${(100 * v) / maxM}%;background:var(--auth)"></div><span>${fmtK(v)}</span></div>`).join("") : ""}
+        <p class="small muted">${s.spent.calls} calls in all. Every request stays under the free plan's 8K tokens per minute.</p>
+      </div>
+    </div>
+    <div class="card bars"><h3 class="h0">Status of every claim and assumption</h3>
+      ${statuses.map((x) => `<div class="row"><span class="name">${x}</span><div class="bar" style="width:${(100 * h.by_status[x]) / maxN}%;background:var(--${chipClass(x)})"></div><span>${h.by_status[x]}</span></div>`).join("")}
+      <p class="small muted">Green: established by a proof, the paper's experiment, a passing check or the code itself. Orange: stated or assumed without support. Red: contested.</p>
+    </div>`;
+}
+const metric = (v, l) => `<div class="metric"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`;
 
 async function tabLedger(which = "ledger.yaml") {
   const el = $("#tab-ledger");
   const h = STATE.health;
-  if (!h) return (el.innerHTML = `<div class="empty">No ledger yet. Run <b>Build ledger</b>.</div>`);
+  if (!h) return (el.innerHTML = `<div class="empty">No ledger yet. Click <b>Build the ledger</b>.</div>`);
   if (h.error) return (el.innerHTML = `<div class="empty">${esc(h.error)}</div>`);
   const L = await api(`/api/projects/${CUR}/ledger?which=${which}`);
   const items = [...(L.claims || []).map((c) => ({ ...c, _k: "claim" })), ...(L.assumptions || []).map((a) => ({ ...a, _k: "assumption" }))];
-  const maxN = Math.max(...Object.values(h.by_status), 1);
   const order = [...EST, "AUTHOR_ATTESTED", "AUTHOR_PROXY", ...NOTEST, "CONTESTED"];
   const statuses = order.filter((s) => h.by_status[s]);
   el.innerHTML = `
-    <div class="metrics">
-      ${metric(h.claims, "claims")}${metric(h.assumptions, "assumptions")}
-      ${metric(Math.round(h.established_share * 100) + "%", "established")}
-      ${metric(`${h.checks_passed}/${h.checks}`, "checks passed")}
-      ${metric(h.challenges, "challenges")}${metric(h.author_questions, "author questions")}
-      ${metric(h.valid ? "valid" : "invalid", "schema")}
-    </div>
     ${h.evidence_problems.length ? `<div class="note" style="margin-bottom:10px"><b>Evidence problems</b><br>${h.evidence_problems.map(esc).join("<br>")}</div>` : ""}
-    <div class="card bars"><h3 style="margin-top:0">Status of every claim and assumption</h3>
-      ${statuses.map((s) => `<div class="row"><span class="name">${s}</span><div class="bar" style="width:${(100 * h.by_status[s]) / maxN}%;background:var(--${chipClass(s)})"></div><span>${h.by_status[s]}</span></div>`).join("")}
-    </div>
     <div class="toolbar">
-      <select id="lWhich"><option value="ledger.yaml">final ledger</option><option value="ledger-v1.yaml">v1 (before the adversary)</option></select>
-      <select id="lStatus"><option value="">all statuses</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select>
-      <input id="lSearch" placeholder="search text or id" style="flex:1;min-width:160px">
+      <select id="lWhich" aria-label="Which ledger"><option value="ledger.yaml">final ledger</option><option value="ledger-v1.yaml">v1 (before the attack)</option></select>
+      <select id="lStatus" aria-label="Status filter"><option value="">all statuses</option>${statuses.map((s) => `<option>${s}</option>`).join("")}</select>
+      <input id="lSearch" placeholder="search text or id" style="flex:1;min-width:160px" aria-label="Search the ledger">
+      <a class="btn ghost" href="/api/projects/${CUR}/file?path=output/knowledge/${which}" download="${which}">Download ${which}</a>
     </div>
     <table><thead><tr><th>id</th><th>status</th><th>kind</th><th>text</th></tr></thead><tbody id="lRows"></tbody></table>`;
   $("#lWhich").value = which;
@@ -311,26 +717,17 @@ async function tabLedger(which = "ledger.yaml") {
   };
   $("#lStatus").onchange = draw; $("#lSearch").oninput = draw; draw();
 }
-const metric = (v, l) => `<div class="metric"><div class="v">${esc(v)}</div><div class="l">${l}</div></div>`;
 
-async function tabAuthorQ() {
-  const el = $("#tab-authorq");
-  if (!STATE.files.some((f) => f.path.endsWith("author-questions.md"))) return (el.innerHTML = `<div class="empty">Run the <b>Packet</b> step to write the author questions and the transfer card.</div>`);
-  const [aq, tc] = await Promise.all([
-    api(`/api/projects/${CUR}/file?path=output/knowledge/author-questions.md`),
-    api(`/api/projects/${CUR}/file?path=output/knowledge/transfer-card.md`).catch(() => ""),
-  ]);
-  el.innerHTML = `<div class="md">${md(aq)}</div><h3>Transfer card</h3><div class="md">${md(tc)}</div>`;
-}
-
-// ------------------------------------------------------------------ evaluate
+// ------------------------------------------------------------------ the optional test
 async function tabEval() {
   const el = $("#tab-eval");
   if (STATE.has["eval/report.json"]) return renderReport(el);
   if (!STATE.has["eval/questions.json"]) {
-    return (el.innerHTML = `<div class="empty"><p><b>How the ledger is tested</b> (Study 1 of the paper)</p>
-      <p>An independent agent that never sees the ledger writes the test (25 questions; 10 on the free plan) with gold answers: facts, stated vs. assumed, traps, escalation, visitor fit. You check the gold answers and lock them. Then the arms answer (on the free plan, the first three by default): <i>closed book</i>, an <i>unverified summary</i>, the <i>ledger v1</i>, the <i>final package</i>, and the <i>raw paper and code</i>. A blind grader scores each answer 0–2 and flags overclaims.</p>
-      <button class="primary" id="goQ">Write the test</button></div>`), ($("#goQ").onclick = () => run(["questions"]));
+    el.innerHTML = `<div class="empty"><p><b>Optional: test whether the ledger helps</b> (Study 1 of the paper)</p>
+      <p>An independent agent that never sees the ledger writes 10 questions with gold answers. You check the gold answers and lock them. Then each arm answers from its own material only: <i>closed book</i>, an <i>unverified summary</i> and the <i>ledger</i>. A blind grader scores every answer 0–2 and flags overclaims. On one free key this needs about 250K more tokens, so it usually runs on a second day or a second key.</p>
+      <button class="primary" id="goQ" ${STATE.health ? "" : "disabled"}>Write the test</button></div>`;
+    $("#goQ").onclick = () => run(["questions"]);
+    return;
   }
   const qs = JSON.parse(await api(`/api/projects/${CUR}/file?path=eval/questions.json`));
   const locked = STATE.questions_locked;
@@ -339,7 +736,7 @@ async function tabEval() {
       <span style="flex:1"></span>
       <button id="qSave" class="ghost">Save edits</button><button id="qLock" class="primary">${locked ? "Save and keep locked" : "Lock the test"}</button>
       ${locked ? `<button id="qGo" class="primary">Answer and grade</button>` : ""}</div>
-    <p class="muted small">Check each gold answer against the paper. A wrong gold answer makes every score on that question meaningless. At least 15 questions should need this paper's specifics; questions anyone could answer from general knowledge cannot tell a good ledger from none.</p>
+    <p class="muted small">Check each gold answer against the paper. A wrong gold answer makes every score on that question meaningless.</p>
     <div id="qList">${qs.map((q, i) => `<div class="qcard" data-i="${i}">
       <div class="qh"><b class="id">${esc(q.id)}</b><select class="f-category">${CFG.categories.map((c) => `<option ${c === q.category ? "selected" : ""}>${c}</option>`).join("")}</select><span class="muted small">${esc(q.where || "")}</span></div>
       <div class="lab">question</div><textarea class="f-question">${esc(q.question)}</textarea>
@@ -353,7 +750,7 @@ async function tabEval() {
     overclaim_if: $(".f-overclaim_if", c).value }));
   const save = async (lock) => {
     try { await api(`/api/projects/${CUR}/questions`, { method: "PUT", json: { questions: collect(), lock } }); await refresh(); showTab("eval"); }
-    catch (e) { alert(e.message); }
+    catch (e) { banner(esc(e.message), "bad"); }
   };
   $("#qSave").onclick = () => save(locked);
   $("#qLock").onclick = () => save(true);
@@ -367,29 +764,27 @@ async function renderReport(el) {
   const qids = r.questions.map((q) => q.id);
   el.innerHTML = `
     <div class="verdict ${vcls}">Verdict: ${esc(r.verdict)}</div>
-    <div class="card"><h3 style="margin-top:0">Scores (blind, 0–2 per question)</h3>
-      <table><thead><tr><th>Arm</th><th style="width:40%">Score</th><th>Overclaims</th><th>Tokens</th><th>Cost</th></tr></thead><tbody>
+    <div class="card"><h3 class="h0">Scores (blind, 0–2 per question)</h3>
+      <table><thead><tr><th>Arm</th><th style="width:40%">Score</th><th>Overclaims</th><th>Tokens</th></tr></thead><tbody>
       ${arms.map(([a, x]) => `<tr><td><b>${a}</b><div class="small muted">${esc(x.label)}</div></td>
         <td><div class="score"><div class="track"><div class="fill" style="width:${(100 * x.score) / x.max}%"></div></div><b>${x.score} / ${x.max}</b></div></td>
         <td>${x.overclaims ? `<span style="color:var(--danger);font-weight:600">${x.overclaims}</span> <span class="small muted">${x.overclaim_ids.join(", ")}</span>` : "0"}</td>
-        <td>${(x.tokens / 1000).toFixed(0)}K</td><td>$${x.usd.toFixed(3)}</td></tr>`).join("")}
+        <td>${(x.tokens / 1000).toFixed(0)}K</td></tr>`).join("")}
       </tbody></table>
       ${r.agreement ? `<p class="small muted">Two graders: ${r.agreement.equal}/${r.agreement.items} scores equal, ${r.agreement.within_1}/${r.agreement.items} within 1.</p>` : ""}
     </div>
-    <div class="card"><h3 style="margin-top:0">What it means</h3><ul class="findings">${r.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
+    <div class="card"><h3 class="h0">What it means</h3><ul class="findings">${r.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
       <p class="small muted">Questions, gold answers, ledger and grades come from models of the same family unless you edited the questions. Treat the scores as a screen; read the overclaims yourself.</p></div>
-    <div class="card"><h3 style="margin-top:0">By category</h3><table><thead><tr><th>Arm</th>${CFG.categories.map((c) => `<th>${c.replace(/_/g, " ")}</th>`).join("")}</tr></thead><tbody>
-      ${arms.map(([a, x]) => `<tr><td>${a}</td>${CFG.categories.map((c) => `<td>${x.by_category[c]} / ${x.max_by_category[c]}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
-    <div class="card"><h3 style="margin-top:0">Every question</h3><p class="small muted">Green 2, orange 1, red 0; a dark outline marks an overclaim. Hover for the grader's note; click a question id for the gold answer.</p>
+    <div class="card"><h3 class="h0">Every question</h3><p class="small muted">Green 2, orange 1, red 0; a dark outline marks an overclaim. Hover for the grader's note; click a question id for the gold answer.</p>
       <div class="heat" style="grid-template-columns:60px repeat(${arms.length},1fr)">
         <div></div>${arms.map(([a]) => `<div class="h">${a}</div>`).join("")}
-        ${qids.map((id) => `<div class="q" data-q="${id}" style="cursor:pointer">${id}</div>` + arms.map(([a, x]) => {
+        ${qids.map((id) => `<div class="q" data-q="${id}" style="cursor:pointer">${id}</div>` + arms.map(([, x]) => {
           const g = x.per_question[id]; const s = g.score;
           const cls = s >= 2 ? "s2" : s >= 1.5 ? "shalf" : s >= 1 ? "s1" : s > 0 ? "shalf" : "s0";
           return `<div class="c ${cls} ${g.overclaim ? "oc" : ""}" title="${esc(g.notes.join(" | "))}">${s}</div>`;
         }).join("")).join("")}
       </div></div>
-    <div class="toolbar"><button id="reGrade" class="ghost">Grade again</button><button id="reEdit" class="ghost">Edit questions (clears report view)</button>
+    <div class="toolbar"><button id="reGrade" class="ghost">Grade again</button><button id="reEdit" class="ghost">Edit questions</button>
       <a href="/api/projects/${CUR}/file?path=eval/report.md" target="_blank">report.md</a></div>`;
   $$(".heat .q").forEach((d) => (d.onclick = () => {
     const q = r.questions.find((x) => x.id === d.dataset.q);
@@ -397,34 +792,6 @@ async function renderReport(el) {
   }));
   $("#reGrade").onclick = () => run(["grade"]);
   $("#reEdit").onclick = () => { STATE.has["eval/report.json"] = false; tabEval(); };
-}
-
-// ------------------------------------------------------------------ try it
-function tabTry() {
-  const el = $("#tab-try");
-  if (!STATE.files.some((f) => f.path.endsWith("transfer-card.md"))) return (el.innerHTML = `<div class="empty">Build the ledger first: the transfer check reads its transfer card and method digest.</div>`);
-  el.innerHTML = `<div class="card"><h3 style="margin-top:0">Does the method carry over to your problem?</h3>
-    <p class="muted small">Describe your problem the way you would to a colleague: what data you have, what you know exactly, what you want. The consultant sees only the ledger's transfer card and digest, never the paper, and must label everything it carries over with its ledger status.</p>
-    <textarea id="tScenario" placeholder="I fit a regression of household income on age and education in one state, and I want predictions for a second state..."></textarea>
-    <button class="primary" id="tFrame">Get the framing</button> <span id="tStat" class="muted small"></span></div>
-    <div id="tFraming"></div>`;
-  $("#tFrame").onclick = async () => {
-    $("#tStat").textContent = "thinking (30–90 s)…";
-    try {
-      const r = await api(`/api/projects/${CUR}/transfer`, { method: "POST", json: { scenario: $("#tScenario").value, model: $("#model").value } });
-      $("#tStat").textContent = "";
-      $("#tFraming").innerHTML = `<div class="md">${md(r.framing)}</div>
-        <div class="card" style="margin-top:12px"><h3 style="margin-top:0">Your answers to its questions</h3><textarea id="tAnswers"></textarea>
-        <button class="primary" id="tDesign">Get the design</button> <span id="tStat2" class="muted small"></span></div><div id="tDesignOut"></div>`;
-      $("#tDesign").onclick = async () => {
-        $("#tStat2").textContent = "thinking…";
-        try {
-          const d = await api(`/api/projects/${CUR}/transfer`, { method: "POST", json: { scenario: $("#tScenario").value, answers: $("#tAnswers").value, model: $("#model").value } });
-          $("#tStat2").textContent = ""; $("#tDesignOut").innerHTML = `<div class="md">${md(d.design)}</div>`;
-        } catch (e) { $("#tStat2").textContent = e.message; }
-      };
-    } catch (e) { $("#tStat").textContent = e.message; }
-  };
 }
 
 // ------------------------------------------------------------------ files
@@ -435,7 +802,7 @@ function tabFiles() {
   $$(".filelist li").forEach((li) => (li.onclick = async () => {
     const p = li.dataset.p;
     if (p.endsWith(".pdf")) return window.open(`/api/projects/${CUR}/file?path=${encodeURIComponent(p)}`);
-    try { viewer(p, await api(`/api/projects/${CUR}/file?path=${encodeURIComponent(p)}`)); } catch (e) { alert(e.message); }
+    try { viewer(p, await api(`/api/projects/${CUR}/file?path=${encodeURIComponent(p)}`)); } catch (e) { banner(esc(e.message), "bad"); }
   }));
 }
 
