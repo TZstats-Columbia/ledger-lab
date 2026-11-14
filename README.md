@@ -1,5 +1,7 @@
 # Ledger Lab
 
+> **Just opened a Codespace?** If VS Code asks whether you trust the authors of the files, click **Trust Folder & Continue**. A start page with your app link then opens next to this one.
+
 Give it a paper and its code. Ledger Lab builds a **verified claim ledger** with agents running on [Groq](https://console.groq.com), then **tests whether the ledger is any good** with the protocol from *Answering to Two Parties* (Study 1), then lets you **try the method on your own problem**.
 
 Everything runs in your own Codespace or on your laptop. Your Groq key stays in your browser tab and in memory during a run. It is never written to disk.
@@ -8,7 +10,7 @@ Everything runs in your own Codespace or on your laptop. Your Groq key stays in 
 
 **Front page for students:** <https://ledger-lab-columbia.vercel.app> (the static page in `site/`, deployed to the Vercel project `ledger-lab`). It explains the steps and has an *Open in GitHub Codespaces* button. The full app cannot run on Vercel itself (runs take minutes and execute the authors' code), so it runs in each student's Codespace. The button opens a Codespace on `main`. After changing `site/`, redeploy it to that project.
 
-**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. On the create page, paste your Groq key into the `GROQ_API_KEY` secret (required). `GROQ_API_KEY_2` is optional, for a key from a second Groq organisation. When the Codespace opens, the app is already running: open the **Ports** tab and click the globe icon next to port 8000. The badge at the top should read *key from Codespace secret*. Without the secret, paste a key at the top of the page instead.
+**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. On the create page, paste your Groq key into the `GROQ_API_KEY` secret (required). `GROQ_API_KEY_2` is optional, for a key from a second Groq organisation. When the Codespace opens, click **Trust Folder & Continue** if asked. A start page (`START_HERE.md`, written by `scripts/codespace_welcome.sh` from `scripts/start_here.md`) opens with an **Open Ledger Lab** link to this Codespace's app; the terminal prints the same link. The badge at the top of the app should read *key from Codespace secret*. Without the secret, paste a key at the top of the page instead.
 
 **On your laptop.** Python 3.10+ and `poppler` (for `pdftotext`; optional, the app falls back to `pypdf`).
 ```bash
