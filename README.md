@@ -2,7 +2,7 @@
 
 > **Just opened a Codespace?** If VS Code asks whether you trust the authors of the files, click **Trust Folder & Continue**. A start page with your app link then opens next to this one.
 
-Give it a paper and its code. Ledger Lab builds a **verified claim ledger** with agents running on [Groq](https://console.groq.com), then **tests whether the ledger is any good** with the protocol from *Answering to Two Parties* (Study 1), then lets you **try the method on your own problem**.
+Give it a paper and its code. Agents on [Groq](https://console.groq.com) build a **verified claim ledger**: every claim and assumption with its quote, checked against the authors' code where they can, attacked by a second agent and settled from the evidence. You get the ledger back with a **transfer kit** for reusing the method: a transfer card, a reuse checklist, a code map and a compact digest. One click runs it all, and the page shows each step as it works. An optional test, the protocol from *Answering to Two Parties* (Study 1), measures whether the ledger helps.
 
 Everything runs in your own Codespace or on your laptop. Your Groq key stays in your browser tab and in memory during a run. It is never written to disk.
 
@@ -24,32 +24,31 @@ python lab/app.py                                      # open http://127.0.0.1:8
 
 ## What you do
 
-1. **New paper.** Paste an arXiv link (or upload the PDF) and the GitHub link to the authors' code (or upload a zip).
-2. **Build ledger.** Four steps, each an agent with tools:
+1. **New paper.** Paste an arXiv link (or upload the PDF) and the GitHub link to the authors' code (or upload a zip). Click **Build the ledger**. That is the last click: the build starts as soon as the paper and code are downloaded.
+2. **Watch it run.** Six steps light up as they work, with live counts of claims, assumptions, checks, challenges, tokens and time:
 
-   | Step | Who | Output |
+   | Step | What happens | What it writes |
    |---|---|---|
-   | Extract and check | extractor agent; runs the authors' code | `ledger.yaml` with every claim and assumption and its status; check scripts and results; frozen as `ledger-v1.yaml` |
-   | Adversary | a second agent, fresh context, told to break the ledger | `adversary-round1.json` |
-   | Adjudicate | extractor agent | each challenge settled by evidence, or turned into an author question |
-   | Packet | scripts | `author-questions.md`, `transfer-card.md`, `method_digest.md`, ledger health |
+   | Read the paper | each part of the paper (about 6,000 characters) becomes new claims and assumptions, each with a quote and a status | `ledger.yaml` |
+   | Read the code | each part of each code file, with line numbers, becomes code facts; places where the code disagrees with the paper get a `-CODE` claim | `ledger.yaml` |
+   | Run checks | one short script imports the authors' functions to test central claims; a passing check makes a claim MEASURED | `checks/`, then `ledger-v1.yaml` (frozen) |
+   | Attack | a second agent attacks the claims six at a time, next to the paper text around their quotes | `adversary-round1.json` |
+   | Settle | each challenge is upheld, narrowed, downgraded or sent to the authors | `ledger.yaml`, author questions |
+   | Package the kit | one call writes the transfer card from the ledger, citing ids on every line; the rest is rearranged from the ledger with no model | the kit below |
 
-3. **Write the test.** An independent agent that never sees the ledger writes questions with gold answers: facts, stated vs. assumed, traps, escalation, visitor fit. **You review the gold answers and lock them.** A wrong gold answer makes every score on that question meaningless.
-4. **Answer and grade.** Each arm answers the same questions from its own material only, then a blind grader scores every answer 0–2 and flags overclaims:
+   The **Activity** feed says what each part produced (with the new items and their statuses), shows the start of the model's own reasoning for each call, groups rate-limit pauses into one line that says which model is waiting and why, and adds a short **What happened** card when each stage finishes.
+3. **Take the kit.** Tabs show each file; **Download the kit** gives them all as a zip:
 
-   | Arm | Material |
+   | File | What it is |
    |---|---|
-   | closed | one paragraph about the paper |
-   | summary | a one-pass summary of the paper, no checks, no adversary |
-   | ledger | the ledger frozen before the adversary |
-   | package | the final ledger, author questions, transfer card and digest |
-   | raw | the paper text and the authors' code |
+   | `transfer-card.md` | what the method needs, what must not change, a go / no-go gate, the expected gain, where it breaks, and what to run afterwards |
+   | `reuse-checklist.md` | assumptions to confirm (with how to check each), what you can rely on, what to treat with care, paper-vs-code differences, open author questions |
+   | `code-map.md` | what the code does, file by file with line numbers |
+   | `method_digest.md` | the whole ledger as compact text, for an assistant to read instead of the paper |
+   | `author-questions.md`, `ledger.yaml`, `ledger-v1.yaml`, `checks/`, `stats.json` | the rest |
 
-5. **Read the report.** Scores, overclaims, tokens per arm, a per-question heat map, and a plain reading:
-   - **ledger vs. summary**: does verification beat a plain summary? (In the paper: 50 vs 38, and 0 vs 3 overclaims.)
-   - **ledger vs. raw**: does the ledger keep what matters at a fraction of the reading?
-   - **closed-book ceiling**: if closed book scores near the top, the questions test general knowledge, not the paper. Rewrite them around facts only this paper, or a check, can give.
-6. **Try it.** Describe your own problem. The consultant sees only the transfer card and digest, and labels everything it carries over with its ledger status.
+   The **Overview** tab shows how much smaller the outputs are than the paper and code, the tokens spent by step and by model, and how many reads of the digest pay back the build.
+4. **Optional: test it.** The **Test it** tab runs Study 1: an independent agent that never sees the ledger writes questions with gold answers; **you review the gold answers and lock them**; then *closed book* (one paragraph), an *unverified summary* and the *ledger* answer from their own material only, and a blind grader scores every answer 0–2 and flags overclaims. Five arms (adding the final package and the raw paper and code) on the Developer plan. On one free key the test usually needs a second day or a second key.
 
 ## Groq's free plan, and how the harness copes
 
@@ -60,21 +59,23 @@ Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss
 | How the work is done | agents with tools, each with its whole conversation (trimmed past ~85K tokens) | **the harness drives every step**, one bounded request at a time: each part of the paper (~6K characters) and of the code gets one call that returns ledger items, a check script is written and run, each group of claims gets one adversary call and each group of challenges one adjudication call, and every result is merged only if the ledger still validates. Free agents on 8K-token turns re-read page 1 and saved nothing (live: 55 turns, 0 claims), so lean mode does not use them |
 | Answering the test | each arm reads its own folder | every arm gets the passages of its own material that share the most words with the questions (about 7K characters), the same retrieval for every arm |
 | Models | the one you pick | the router **alternates** every request across all three models, and across every key you give |
-| Evaluation | 25 questions, five arms | 10 questions, three arms (closed, summary, ledger) by default; each batch of questions goes to one model, **the same model in every arm**, so arms stay comparable; grading is pinned to one model |
-| Out of quota | — | the step pauses and keeps its progress; run it again after the daily reset |
+| Optional test | 25 questions, five arms | 10 questions, three arms (closed, summary, ledger) by default; each batch of questions goes to one model, **the same model in every arm**, so arms stay comparable. Batches and the grader go to the models with the most of today's budget left, and work moves off a model that runs out instead of waiting for the reset |
+| Out of quota | — | the step pauses and keeps its progress; click **Resume the build** after the daily reset |
 
 ### Rate limits: what keeps a first run from being refused
 
 - **The router books capacity before it sends.** It knows each lane's (key + model) minute window from Groq's headers, books the request's tokens, and picks the least recently used lane that has room. When every lane is full it waits a few seconds instead of sending and being refused. A live run of 55 calls got no 429 at all.
 - **Several keys.** Paste keys separated by commas, or put `GROQ_API_KEY_2` (and `_3` ...) in `.env`. Only keys from **different Groq organisations** add quota; two keys of one organisation share it.
 - **Every model is probed at Check key** (one tiny request per key and model), so the router starts with real limits, and a model or key that is out for the day is known before the run starts.
-- **A plan before each run.** The page estimates the tokens the steps need and compares them with what your keys have left today. If it will not fit, it says so before you start, and the run pauses cleanly when the budget runs out.
+- **A plan before each run.** The page estimates the tokens the steps need and compares them with what your keys have left today. If it will not fit, a note says so (the run still starts), and the run pauses cleanly when the budget runs out.
+- **A model that is out for the day is not waited on.** The router routes around it, and in the test a batch or the grader moves to a model with budget. Wait messages name the model and the reason (out for today, resting after a refusal, or at the minute limit).
+- **Empty optional fields no longer cost items.** Small models write `qualifier: null` or `author_question: ""`; these are dropped before validation, so the item is kept.
 - **A daily limit is remembered** across restarts of the app (`workspaces/_quota.json`), and a request Groq calls too large is retried with less context instead of failing the step.
 - **No step can loop.** Every lean step is a fixed number of calls set by the paper's and the code's size, so the plan line is close to what a run spends, and nothing re-reads. (The agent loop that the full harness uses also has a read guard now: it tracks what was read, refuses re-reads of the same pages, makes an agent save before reading on, and refuses a whole-file rewrite of `ledger.yaml` that would drop items.)
 
 The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
 
-Rough sizes: see the plan line at the start of each run. A full lean run on a 20-page paper is about 0.5-0.7M tokens, which fits in one day with two keys from different organisations (about 1.1M a day), or takes two days with one key. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 230K tokens and 13 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 
@@ -89,7 +90,8 @@ lab/                 the app: app.py (server), pipeline.py (stages, metrics, rep
                      tools.py (file, search, Python and ledger tools, confined to one project), groq_client.py (client, router,
                      budget), prompts/, static/ (the page)
 framework/           a pinned copy of the executable-paper framework: the claim-ledger skill (rules, schema, templates,
-                     scripts), the extractor and adversary prompts, the transfer-check prompts. SOURCE.md says which commit.
+                     scripts), the extractor and adversary prompts. SOURCE.md says which commit.
+site/                the student front page (static), with a replay of a real run in site/example/
 scripts/sync_framework.py   refresh framework/ from a clone of executable-paper
 tests/               a mock Groq server and an end-to-end run against it (no key, no cost)
 workspaces/          your projects (git-ignored)
@@ -104,4 +106,4 @@ python tests/mock_groq.py 8765 &                                     # add 25000
 GROQ_BASE_URL=http://127.0.0.1:8765/openai/v1 PORT=8011 python lab/app.py &
 python tests/e2e_mock.py http://127.0.0.1:8011 http://127.0.0.1:8765
 ```
-The mock enforces the free plan's 8K-token request limit and sends one 429, so the run exercises lean mode, the router's model switch, the harness's paper and question passes, the pause after the test is written, grading and the report. Add `E2E_KEYS="gsk_a,gsk_b"` to the last command to exercise two keys. `LEDGER_LAB_WORKSPACES` keeps the mock's projects and quota counts out of your real `workspaces/`.
+Set `MOCK_DELAY=1.5` on the mock to slow it down enough to watch the live view. The mock enforces the free plan's 8K-token request limit and sends one 429, so the run exercises lean mode, the router's model switch, the harness's paper and question passes, the pause after the test is written, grading and the report. Add `E2E_KEYS="gsk_a,gsk_b"` to the last command to exercise two keys. `LEDGER_LAB_WORKSPACES` keeps the mock's projects and quota counts out of your real `workspaces/`.
