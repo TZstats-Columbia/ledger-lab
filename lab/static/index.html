@@ -98,6 +98,11 @@
   </section>
   <div id="planNote" class="banner" hidden></div>
 
+  <section class="stagebar" id="stagebar" aria-live="polite">
+    <div class="rail" aria-hidden="true"><div class="railfill" id="railFill"></div><div class="raildots" id="railDots"></div></div>
+    <div class="stagebanner" id="stageBanner"><span class="sb-step" id="sbStep">Ready</span><b class="sb-title" id="sbTitle">Six steps, from the paper to the kit</b><span class="sb-what" id="sbWhat">Click Build the ledger, or open a saved run, to watch them light up.</span></div>
+  </section>
+
   <section class="flow" id="flow" aria-label="Pipeline"></section>
 
   <section class="counters" id="counters"></section>
@@ -105,6 +110,13 @@
   <section class="now" id="now" hidden>
     <div class="now-h"><span class="livedot"></span><span id="nowText"></span></div>
     <div class="now-think" id="nowThink" hidden></div>
+    <div class="replayctl" id="replayCtl" hidden>
+      <button id="pauseBtn" class="ghost">Pause</button>
+      <label class="small">Speed <select id="speedSel" aria-label="Replay speed">
+        <option value="1.7">Slow</option><option value="1" selected>Normal</option><option value="0.45">Fast</option></select></label>
+      <div class="rprog" aria-hidden="true"><div class="rfill" id="rFill"></div></div>
+      <span class="small muted" id="rTime"></span>
+    </div>
   </section>
 
   <nav class="tabs" id="tabs">
