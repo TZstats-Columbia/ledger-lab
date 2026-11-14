@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger Lab</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">◆</span> Ledger Lab <span class="sub">build a verified claim ledger, then test it</span></div>
+  <div class="keybox">
+    <input id="key" type="password" placeholder="Groq API key (gsk_…)" autocomplete="off" spellcheck="false">
+    <select id="model"></select>
+    <button id="checkKey" class="ghost">Check key</button>
+    <span id="keyStatus" class="pill muted">no key</span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="side">
+    <button id="newBtn" class="primary wide">+ New paper</button>
+    <div class="side-h">Projects</div>
+    <ul id="projects" class="plist"></ul>
+    <div class="quota" id="quota">
+      <div class="side-h">Today's Groq budget</div>
+      <div id="quotaBars" class="muted small">Check your key to see limits.</div>
+    </div>
+    <div class="side-foot">
+      Key stays in this browser tab and in memory during a run. Never written to disk.
+      <a href="https://github.com/TZstats-Columbia/executable-paper/blob/main/docs/GROQ.md" target="_blank" rel="noopener">Getting a key</a>
+    </div>
+  </aside>
+
+  <main id="main"></main>
+</div>
+
+<template id="tpl-home">
+  <section class="hero">
+    <h1>Is this paper's method something you can trust and reuse?</h1>
+    <p>Give Ledger Lab a paper and its code. Agents on Groq extract every claim, check what they can by running the authors' code, attack their own ledger, and settle what the evidence allows. Then a blind test, the protocol from <em>Answering to Two Parties</em>, tells you whether the ledger is any good.</p>
+    <ol class="steps">
+      <li><b>Build</b><span>extract and check → adversary → adjudicate → packet</span></li>
+      <li><b>Test</b><span>questions with gold answers → arms answer → blind grading</span></li>
+      <li><b>Try</b><span>describe your own problem → does the method transfer?</span></li>
+    </ol>
+  </section>
+  <section class="card" id="newForm">
+    <h2>New paper</h2>
+    <form id="createForm">
+      <label>Name <input name="name" placeholder="e.g. Target-aware regression"></label>
+      <div class="two">
+        <fieldset>
+          <legend>Paper</legend>
+          <label>Link <input name="paper_url" placeholder="https://arxiv.org/abs/2606.22775"></label>
+          <div class="or">or</div>
+          <label class="file">PDF <input type="file" name="paper" accept="application/pdf"></label>
+        </fieldset>
+        <fieldset>
+          <legend>Authors' code</legend>
+          <label>GitHub link <input name="code_url" placeholder="https://github.com/owner/repo"></label>
+          <div class="or">or</div>
+          <label class="file">Zip <input type="file" name="code_zip" accept=".zip"></label>
+        </fieldset>
+      </div>
+      <details>
+        <summary>Already have a ledger? (skips the build)</summary>
+        <label class="file">ledger.yaml <input type="file" name="ledger" accept=".yaml,.yml"></label>
+      </details>
+      <p class="note">The checks run the authors' code and scripts the agents write, on this machine or Codespace. Use papers whose code you would be willing to run yourself.</p>
+      <button class="primary" type="submit">Create project</button>
+      <span id="createStatus" class="muted"></span>
+    </form>
+  </section>
+</template>
+
+<template id="tpl-project">
+  <section class="phead">
+    <div>
+      <h1 id="pName"></h1>
+      <div id="pMeta" class="muted small"></div>
+    </div>
+    <div class="cost"><div class="muted small">Groq spend</div><div id="pCost" class="big">$0.00</div><div id="pTokens" class="muted small"></div></div>
+  </section>
+
+  <section class="pipeline">
+    <div class="lane">
+      <div class="lane-h"><span>1 · Build the ledger</span><button class="primary" data-run="build">Build ledger</button></div>
+      <div class="stages" id="buildStages"></div>
+    </div>
+    <div class="lane">
+      <div class="lane-h"><span>2 · Test the ledger</span>
+        <span><button class="ghost" data-run="questions">Write the test</button> <button class="primary" data-run="evaluate">Answer and grade</button></span></div>
+      <div class="stages" id="evalStages"></div>
+    </div>
+    <div class="runbar">
+      <span id="runState" class="pill muted">idle</span>
+      <button id="stopBtn" class="danger ghost" hidden>Stop</button>
+      <details class="opts"><summary>Options</summary>
+        <label>Harness <select id="optHarness">
+          <option value="auto">auto (lean on the free plan)</option>
+          <option value="lean">lean: every request under 8K tokens, rotate models</option>
+          <option value="full">full: long context (Developer plan)</option></select></label>
+        <label>Test questions <select id="optN"><option value="">auto (10 lean, 25 full)</option><option>10</option><option>15</option><option>25</option></select></label>
+        <label>Max agent turns per step <input id="optTurns" type="number" value="90" min="20" max="200"> <span class="muted small">(lean mode uses 2.5× as many, each small)</span></label>
+        <label>Second grader <select id="optGrader"><option value="">none</option></select></label>
+        <label><input id="optReanswer" type="checkbox"> answer again (overwrite existing answers)</label>
+        <div id="optArms"></div>
+      </details>
+    </div>
+  </section>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="log" class="on">Live log</button>
+    <button data-tab="ledger">Ledger</button>
+    <button data-tab="authorq">Author questions</button>
+    <button data-tab="eval">Evaluate</button>
+    <button data-tab="try">Try it</button>
+    <button data-tab="files">Files</button>
+  </nav>
+  <section id="tab-log" class="tab on"><div id="log" class="log"></div></section>
+  <section id="tab-ledger" class="tab"></section>
+  <section id="tab-authorq" class="tab"></section>
+  <section id="tab-eval" class="tab"></section>
+  <section id="tab-try" class="tab"></section>
+  <section id="tab-files" class="tab"></section>
+</template>
+
+<dialog id="viewer"><div class="vhead"><b id="vTitle"></b><button id="vClose" class="ghost">Close</button></div><pre id="vBody"></pre></dialog>
+<script src="/static/app.js"></script>
+</body>
+</html>

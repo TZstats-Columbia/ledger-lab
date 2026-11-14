@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "claim-ledger/v1",
+  "title": "Claim Ledger",
+  "$comment": "consulting-ledger claim-ledger/v1 schema; the only change is the extra attack value \"underspecified\" (extension E2).",
+  "description": "Paper-agnostic record of what a paper establishes vs. assumes, with adversarial challenges and an author-question queue.",
+  "type": "object",
+  "required": ["schema", "paper", "assumptions", "claims", "challenges", "author_questions"],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[A-Z]{1,3}-[A-Za-z0-9._-]+$"},
+    "source": {
+      "type": "object",
+      "required": ["loc"],
+      "properties": {
+        "loc": {"type": "string", "description": "Paper location (e.g. 'Thm 3.3', 'Fig 1 caption') or code 'file.py:L1-L2'"},
+        "quote": {"type": "string", "description": "Verbatim span, kept short"}
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["type", "ref"],
+      "properties": {
+        "type": {"enum": ["proof", "figure", "table", "code", "check", "author"]},
+        "ref": {"type": "string"},
+        "note": {"type": "string"}
+      }
+    }
+  },
+  "properties": {
+    "schema": {"const": "claim-ledger/v1"},
+    "paper": {
+      "type": "object",
+      "required": ["title", "id", "code", "commit"],
+      "properties": {
+        "title": {"type": "string"}, "id": {"type": "string"},
+        "code": {"type": "string"}, "commit": {"type": "string"}
+      }
+    },
+    "notation": {"type": "object", "additionalProperties": {"type": "string"}},
+    "assumptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "origin", "testable", "source"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "text": {"type": "string"},
+          "origin": {"enum": ["explicit", "implicit"], "description": "explicit = labelled by the paper; implicit = required but unstated"},
+          "kind": {"enum": ["statistical", "structural", "computational", "domain", "experimental-design"]},
+          "testable": {"enum": ["from_data", "from_target_data_only", "domain_argument_only", "structural_check", "not_testable"]},
+          "probe": {"type": "string"},
+          "breaks": {"type": "string", "description": "What fails without it"},
+          "source": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+          "status": {"enum": ["ASSUMED_EXPLICIT", "ASSUMED_IMPLICIT", "AUTHOR_ATTESTED"]}
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "text", "kind", "status", "source", "evidence"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "text": {"type": "string"},
+          "kind": {"enum": ["theorem", "empirical", "design", "computational", "interpretive", "recommendation", "scope"]},
+          "status": {"enum": ["PROVEN", "SHOWN", "CODE_FACT", "MEASURED", "DERIVED", "ASSERTED", "CONTESTED", "AUTHOR_ATTESTED"]},
+          "source": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+          "depends_on": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+          "qualifier": {"type": "string"},
+          "fails_when": {"type": "array", "items": {"type": "string"}},
+          "transfer": {
+            "type": "object",
+            "properties": {
+              "portable": {"enum": ["yes", "no", "conjectured"]},
+              "note": {"type": "string"}
+            }
+          },
+          "challenges": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+        }
+      }
+    },
+    "challenges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "target", "attack", "argument", "resolution"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "target": {"$ref": "#/$defs/id"},
+          "raised_by": {"type": "string"},
+          "attack": {"enum": ["evidence_gap", "scope_overreach", "paper_code_divergence", "internal_inconsistency", "numerical_mismatch", "unstated_dependency", "reproducibility", "underspecified"]},
+          "argument": {"type": "string"},
+          "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+          "resolution": {"enum": ["upheld_claim", "claim_downgraded", "claim_narrowed", "to_author", "open"]},
+          "resolution_note": {"type": "string"},
+          "author_question": {"$ref": "#/$defs/id"}
+        }
+      }
+    },
+    "author_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "question", "blocks", "why_not_resolvable", "answer_format", "default_if_unanswered"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "question": {"type": "string"},
+          "blocks": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+          "why_not_resolvable": {"type": "string"},
+          "answer_format": {"type": "string"},
+          "default_if_unanswered": {"type": "string"},
+          "priority": {"enum": ["high", "medium", "low"]},
+          "answer": {"type": ["string", "null"]},
+          "answered_by": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "transfer_card": {"type": "object"}
+  }
+}

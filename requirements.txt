@@ -1,0 +1,14 @@
+# Ledger Lab
+fastapi>=0.110
+uvicorn>=0.29
+sse-starlette>=2.0
+python-multipart>=0.0.9
+requests>=2.31
+pyyaml>=6.0
+jsonschema>=4.21
+pypdf>=4.0
+# Common needs of the authors' code that the checks run; add what your paper's code needs.
+numpy
+scipy
+pandas
+matplotlib

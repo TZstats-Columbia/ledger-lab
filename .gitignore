@@ -1,0 +1,8 @@
+# your Groq key; never commit it
+.env
+# projects: papers, authors' code, ledgers, runs, and the daily token counts stay on your machine
+workspaces/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

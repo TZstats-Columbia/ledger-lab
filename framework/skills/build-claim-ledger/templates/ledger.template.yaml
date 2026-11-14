@@ -1,0 +1,76 @@
+schema: claim-ledger/v1
+paper:
+  title: "<full title>"
+  id: "<DOI or arXiv id, authors, year>"
+  code: "<repository URL>"
+  commit: "<short commit hash of source/code>"
+  extracted_by: "<model> for <person>, <YYYY-MM-DD>"
+  owner_review: pending
+  status_note: "v1 after steps 1-2 (extract, check). No adversary round yet."
+
+# Status vocabulary: see .claude/skills/build-claim-ledger/rules.md
+#   PROVEN | SHOWN | CODE_FACT | MEASURED | DERIVED | ASSERTED | CONTESTED | AUTHOR_ATTESTED
+# Check ids: <prefix>* = checks/<name>.py -> checks/<name>_results.jsonl
+
+notation:
+  x: "<what the symbol means, with units and shape>"
+
+assumptions:
+  - id: A-EXAMPLE
+    text: "<the assumption, stated so it can be tested>"
+    origin: explicit            # explicit | implicit
+    kind: statistical           # statistical | structural | computational | domain | experimental-design
+    testable: from_data         # from_data | from_target_data_only | domain_argument_only | structural_check | not_testable
+    probe: "<how to test it>"
+    breaks: "<what fails without it>"
+    source:
+      - {loc: "Sec 2.1", quote: "<short verbatim span>"}
+    status: ASSUMED_EXPLICIT    # ASSUMED_EXPLICIT | ASSUMED_IMPLICIT | AUTHOR_ATTESTED
+
+claims:
+  # Design and computational claims first, in the order the method runs.
+  - id: C-EXAMPLE
+    text: "<one checkable assertion>"
+    kind: design                # theorem | empirical | design | computational | interpretive | recommendation | scope
+    status: CODE_FACT
+    source:
+      - {loc: "Sec 3", quote: "<short verbatim span>"}
+      - {loc: "pkg/module.py:L10-L25"}
+    evidence:
+      - {type: code, ref: "pkg/module.py:L10-L25", note: "<what the code shows>"}
+    depends_on: [A-EXAMPLE]
+    qualifier: "<limits on scope, or why the status is not stronger>"
+    fails_when: ["<condition>"]
+    transfer: {portable: conjectured, note: "<does this carry to a new case?>"}
+    challenges: []
+
+challenges: []
+#  - id: X-EXAMPLE
+#    target: C-EXAMPLE
+#    raised_by: extractor        # extractor | adversary-r1 | ...
+#    attack: paper_code_divergence
+#    argument: "<what disagrees>"
+#    evidence: [{type: code, ref: "pkg/module.py:L40"}]
+#    resolution: open            # upheld_claim | claim_downgraded | claim_narrowed | to_author | open
+#    resolution_note: "<why>"
+#    author_question: Q-EXAMPLE
+
+author_questions: []
+#  - id: Q-EXAMPLE
+#    question: "<short, answerable question>"
+#    blocks: [C-EXAMPLE]
+#    why_not_resolvable: "<why paper, code, checks and literature cannot settle it>"
+#    answer_format: "<e.g. yes/no plus one number>"
+#    default_if_unanswered: "<what we will assume>"
+#    priority: high              # high | medium | low
+#    answer: null
+#    answered_by: null
+
+transfer_card:
+  mechanism: "<the method in a few sentences, without the paper's notation>"
+  inputs_contract: ["<what you must have to use it>"]
+  invariants_to_preserve: ["<what must not change when adapting it>"]
+  validity_gate: ["<go / no-go checks before using it>"]
+  expected_gain: "<how much it helps, and where that number comes from>"
+  known_failure_regimes: ["<where it breaks>"]
+  diagnostics: ["<what to run to see whether it worked>"]

@@ -1,0 +1,21 @@
+{
+  "new_challenges": [
+    {
+      "id": "XA-EXAMPLE",
+      "target": "C-EXAMPLE",
+      "attack": "numerical_mismatch",
+      "argument": "What is wrong and why, with the numbers.",
+      "evidence": [{"type": "check", "ref": "checks/adversary/a1_example.json", "note": "what the script shows"}]
+    }
+  ],
+  "disputed_resolutions": [
+    {"challenge_id": "X-EXAMPLE", "argument": "Why the recorded resolution is wrong."}
+  ],
+  "missed_items": [
+    {"kind": "claim", "text": "A checkable assertion the ledger does not list.", "source": "Sec 4.2; file.py:L10-L20", "proposed_status": "CODE_FACT"}
+  ],
+  "author_question_audit": [
+    {"question_id": "Q-EXAMPLE", "verdict": "resolve_without_author", "argument": "The code settles it: file.py:L33."}
+  ],
+  "verified_ok": ["C-OTHER"]
+}
