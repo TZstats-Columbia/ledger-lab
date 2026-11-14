@@ -731,7 +731,7 @@ class Runner(threading.Thread):
                            {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
         return {}
 
-    def _merge(self, box, got: dict, sections, label: str) -> int:
+    def _merge(self, box, got: dict, sections, label: str, repair: bool = True) -> int:
         """Upsert the returned items; if the ledger then fails validation, keep only the items that validate on
         their own. Returns how many items were kept."""
         f = self.p.k / "ledger.yaml"
@@ -741,9 +741,20 @@ class Runner(threading.Thread):
         for sec, items in todo:
             if items:
                 box.call("ledger_upsert", {"section": sec, "items_yaml": yaml.safe_dump(items)})
-        if validate(f).startswith("VALID"):
+        v = validate(f)
+        if v.startswith("VALID"):
             return n
         f.write_text(backup, encoding="utf-8")
+        if repair:
+            fixed = self._json_call([{"role": "user", "content":
+                                      "These ledger items were rejected by the validator:\n" + v[:1200]
+                                      + "\n\nItems:\n" + json.dumps({sec: items for sec, items in todo if items},
+                                                                       ensure_ascii=False)[:4500]
+                                      + "\n\nReturn the corrected items as ONLY a JSON object with the same keys and "
+                                        "ids. Every id named in depends_on, challenges, target, blocks or "
+                                        "author_question must exist in the ledger or be among these items."}], label)
+            if fixed:
+                return self._merge(box, fixed, sections, label, repair=False)
         kept = 0
         for sec, items in todo:
             for it in items:
@@ -754,7 +765,8 @@ class Runner(threading.Thread):
                 else:
                     f.write_text(before, encoding="utf-8")
         if kept < n:
-            self.log("warn", f"{label}: kept {kept} of {n} items; {n - kept} did not validate")
+            first = next((ln for ln in v.splitlines()[1:] if ln.strip()), "")[:160]
+            self.log("warn", f"{label}: kept {kept} of {n} items; {n - kept} did not validate ({first})")
         return kept
 
     def _snippets(self, items: list[dict], paper: str, per: int = 900) -> str:
@@ -858,19 +870,36 @@ class Runner(threading.Thread):
             central = [c for c in L.get("claims") or [] if c.get("kind") in ("theorem", "empirical", "computational")
                        and c.get("status") in ("PROVEN", "SHOWN", "ASSERTED", "CODE_FACT")][:10]
             menu = "\n".join(f"{c['id']} [{c.get('status')}]: {str(c.get('text'))[:160]}" for c in central)
+            tmpl = re.sub(r'^""".*?"""\s*', "", tmpl, flags=re.S)   # the docstring only costs tokens
             base = [{"role": "user", "content":
-                     "Write ONE Python check script for these ledger claims, following the template: import the "
-                     "authors' functions from source/code (already on sys.path), never copy them; 3-6 checks, each "
-                     "printing one JSON line with emit(); small sizes and few repetitions so the whole script runs in "
-                     "under 60 seconds; fix random seeds. Reply with ONLY a JSON object {\"script\": \"<the python "
-                     "code>\"}.\n\n# Claims\n" + menu[:2600] + "\n\n# Functions in the code\n" + "\n".join(sigs)[:2600]
-                     + "\n\n# Template\n" + tmpl[:2200]}]
+                     "Write ONE short Python check script for these ledger claims, following the template: import the "
+                     "authors' functions from source/code (already on sys.path), never copy them; at most 3 checks and "
+                     "at most 70 lines, each check printing one JSON line with emit(); small sizes and few repetitions "
+                     "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
+                     "below say. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
+                     + "\n\n# Functions in the code\n" + "\n".join(sigs)[:2600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out = base, ""
             for attempt in range(3):
-                got = self._json_call(msgs, "extract", max_tokens=3000)
-                script = got.get("script") if isinstance(got.get("script"), str) else ""
-                if not script:
+                try:
+                    m = self.client.chat(msgs, label="extract", max_tokens=4000, effort="low")
+                except (Cancelled, QuotaPaused):
+                    raise
+                except GroqError as e:
+                    self.log("warn", f"checks: Groq refused ({str(e)[:120]})")
                     break
+                text = m.get("content") or ""
+                blk = re.search(r"```(?:python)?\s*\n(.*?)(?:```|$)", text, re.S)
+                script = (blk.group(1) if blk else text).strip()
+                complete = bool(blk) and text.rstrip().endswith("```")
+                try:
+                    compile(script, "lean_checks.py", "exec")
+                    why = "" if complete or script else "The script was cut off."
+                except SyntaxError as e:
+                    why = f"The script does not parse ({e.msg}, line {e.lineno}); it was probably cut off."
+                if why:
+                    msgs = base + [{"role": "user", "content": why + " Write a SHORTER script: at most 2 checks, at "
+                                                                  "most 50 lines, in one ```python block."}]
+                    continue
                 (self.p.root / script_rel).parent.mkdir(parents=True, exist_ok=True)
                 (self.p.root / script_rel).write_text(script, encoding="utf-8")
                 out = box.call("run_python", {"path": script_rel, "save_stdout_to": res_rel})
@@ -882,9 +911,9 @@ class Runner(threading.Thread):
                 (self.p.root / res_rel).unlink(missing_ok=True)
                 why = ("These checks crashed:\n" + "\n".join(crashed)[:1200]) if lines else \
                     ("Running it printed no check lines. Output:\n" + out[-1200:])
-                msgs = base + [{"role": "assistant", "content": json.dumps({"script": script[:2500]})},
+                msgs = base + [{"role": "assistant", "content": "```python\n" + script[:2500] + "\n```"},
                                {"role": "user", "content": why + "\n\nFix the calls (read the function signatures "
-                                                           "above). Reply with the JSON object only."}]
+                                                           "above). Reply with the whole script in one ```python block."}]
             if not (self.p.root / res_rel).exists():
                 self.log("warn", "checks: no working check script; the ledger has no MEASURED claims")
                 return "no checks ran"

@@ -150,11 +150,11 @@ async def chat(req: Request):
         return reply(model, json.dumps({"claims": [{"id": cid, "text": f"Mock code fact from {rel}.", "kind": "computational",
                                                     "status": "CODE_FACT", "source": [{"loc": f"{rel}:L{a}", "quote": "def"}],
                                                     "evidence": [{"type": "code", "ref": f"{rel}:L{a}"}]}]}))
-    if not tools and user.startswith("Write ONE Python check script"):       # lean checks
+    if not tools and user.startswith("Write ONE short Python check script"):  # lean checks
         ids = re.findall(r"^(C-[\w-]+) \[", user, re.M)
         script = ("import json\nprint(json.dumps({'check': 'S1_mock', 'claims': %r, 'pass': True, 'result': 1}))\n"
                   % ids[:1])
-        return reply(model, json.dumps({"script": script}))
+        return reply(model, "```python\n" + script + "```")
     if not tools and "Reply with ONLY a JSON object {\"answers\"" in user:  # lean answering, one batch
         ids = re.findall(r"^(Q\d+)\. ", user, re.M)
         return reply(model, json.dumps({"answers": [{"id": i, "answer": f"Mock answer to {i}", "support": "assumed",

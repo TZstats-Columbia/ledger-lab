@@ -28,6 +28,7 @@ PRICES = {
     "qwen/qwen3.8-27b": (0.80, 4.00),
 }
 MAX_COMPLETION = {"qwen/qwen3.8-27b": 16384}
+_OUT_CAP: dict[str, int] = {}  # learned: models that refused on output tokens per minute get shorter replies
 FREE_TPM = 8000
 FREE_TPD = 200_000
 QUOTA_FILE = Path(os.environ.get("LEDGER_LAB_WORKSPACES") or Path(__file__).resolve().parents[1] / "workspaces") \
@@ -479,7 +480,11 @@ class Groq:
         clean = [_clean(m) for m in messages]
         cap = max_tokens or self.max_tokens
         waited = 0.0
-        for attempt in range(60):
+        attempt = -1
+        while True:
+            attempt += 1                                  # counts real requests only; waiting is bounded by time
+            if attempt >= 40:
+                raise GroqError("Groq kept refusing the request (rate limits); try again later.")
             if self.cancel.is_set():
                 raise Cancelled()
             key, model, lane, need = self.key, self.model, lane_name(self.key, self.model), 0
@@ -493,10 +498,11 @@ class Groq:
                         self.log("wait", f"every model is at its minute limit; waiting {_fmt_wait(wait)}")
                     self._sleep(wait)
                     waited += wait
+                    attempt -= 1                          # a wait is not a request
                     continue
                 key, model, lane, need = picked
             body = {"model": model, "messages": clean, "temperature": temperature,
-                    "max_completion_tokens": min(cap, MAX_COMPLETION.get(model, 65536))}
+                    "max_completion_tokens": min(cap, MAX_COMPLETION.get(model, 65536), _OUT_CAP.get(model, 65536))}
             if tools:
                 body["tools"] = tools
                 body["tool_choice"] = "auto"
@@ -528,6 +534,13 @@ class Groq:
                     said = str(r.json().get("error", {}).get("message", ""))[:140]
                 except ValueError:
                     said = r.text[:140]
+                if self.router and "output tokens" in r.text.lower():
+                    # qwen also limits OUTPUT tokens per minute (no header for it): rest the lane for the whole
+                    # window and ask this model for shorter replies from now on
+                    _OUT_CAP[model] = max(800, int(body["max_completion_tokens"] * 0.75))
+                    self.router.block(lane, max(ra, 60), f"output-token minute limit; replies capped at "
+                                                         f"{_OUT_CAP[model]} tokens from now on")
+                    continue
                 if self.router:
                     if limit:
                         if not daily:
@@ -557,8 +570,6 @@ class Groq:
                 effort = "medium"
                 continue
             break
-        else:
-            raise GroqError("Groq kept refusing the request (rate limits); try again later.")
         if r.status_code != 200:
             raise GroqError(f"Groq HTTP {r.status_code}: {r.text[:500]}")
         if self.router:
