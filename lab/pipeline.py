@@ -120,9 +120,67 @@ def list_projects():
     for d in sorted(WORKSPACES.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if (d / "project.json").exists():
             st = json.loads((d / "project.json").read_text(encoding="utf-8"))
-            out.append({"id": d.name, "name": st.get("name"), "created": st.get("created"),
+            out.append({"id": d.name, "name": st.get("name"), "created": st.get("created"), "sample": bool(st.get("sample")),
                         "stages": {k: v.get("status") for k, v in st.get("stages", {}).items()}})
     return out
+
+
+# =============================================================================== saved sample runs
+SAMPLES = ROOT / "samples"
+SAMPLE_SKIP = ("source", "arms", "eval", "logs")
+
+
+def list_samples() -> list[dict]:
+    """Finished builds shipped with the app (samples/<name>/), openable without a key."""
+    out = []
+    for d in sorted(SAMPLES.iterdir()) if SAMPLES.exists() else []:
+        if (d / "project.json").exists():
+            st = json.loads((d / "project.json").read_text(encoding="utf-8"))
+            h = st.get("sample_summary") or {}
+            out.append({"name": d.name, "title": st.get("name"), "paper_url": st.get("paper_url"),
+                        "code_url": st.get("code_url"), "summary": h})
+    return out
+
+
+def open_sample(name: str) -> Project:
+    """Copy a sample into workspaces as a new, read-only project; its events replay the build in the live view."""
+    src = SAMPLES / name
+    if not (src / "project.json").exists() or "/" in name or name.startswith("."):
+        raise ValueError(f"no sample called {name!r}")
+    pid = f"sample-{name}-{uuid.uuid4().hex[:4]}"
+    shutil.copytree(src, WORKSPACES / pid)
+    p = Project(pid)
+    p.update(running=False, sample=True)
+    return p
+
+
+def save_sample(p: Project, name: str) -> Path:
+    """Package a finished build as samples/<name>/: state, events and outputs; never the source or the evaluation."""
+    dest = SAMPLES / name
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    st = p.state()
+    s = run_stats(p)
+    st.update(running=False, sample=True, sample_stats_input=s["input"],
+              sample_summary={"claims": (s["ledger"] or {}).get("claims"), "assumptions": (s["ledger"] or {}).get("assumptions"),
+                              "challenges": (s["ledger"] or {}).get("challenges"),
+                              "established_pct": round(100 * ((s["ledger"] or {}).get("established_share") or 0)),
+                              "compression": s["compression"].get("digest_vs_source"),
+                              "build_tokens": s["spent"]["build_tokens"],
+                              "minutes": round(sum((st["stages"].get(x) or {}).get("minutes") or 0 for x in BUILD_STAGES), 1)})
+    for k in ("questions_locked", "eval_batch_models", "plan"):
+        st.pop(k, None)
+    for k in EVAL_STAGES:
+        st["stages"].pop(k, None)
+    (dest / "project.json").write_text(json.dumps(st, indent=2), encoding="utf-8")
+    evs = [json.loads(x) for x in (p.root / "events.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
+    first = max((i for i, e in enumerate(evs) if e["kind"] == "stage" and e["msg"].startswith("▶ " + STAGE_TITLES["extract"])),
+                default=0)
+    keep = [e for e in evs[max(0, first - 3):] if e["kind"] != "debug"]
+    (dest / "events.jsonl").write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
+    shutil.copytree(p.k, dest / K, ignore=shutil.ignore_patterns("_*.json", "__pycache__", "*.pyc"))
+    return dest
 
 
 # =============================================================================== ingest
@@ -2124,6 +2182,9 @@ def run_stats(p: Project) -> dict:
     paper_chars = len((src / "paper.txt").read_text(encoding="utf-8", errors="replace")) if (src / "paper.txt").exists() else 0
     code_chars = sum(f.stat().st_size for f in (src / "code").rglob("*")
                      if f.is_file() and f.suffix in CODE_SUFFIXES) if (src / "code").exists() else 0
+    if not paper_chars and st.get("sample_stats_input"):
+        paper_chars = st["sample_stats_input"].get("paper_chars", 0)
+        code_chars = st["sample_stats_input"].get("code_chars", 0)
     outs = {f: (p.k / f).stat().st_size for f in KIT_FILES if (p.k / f).exists()}
     usage = st.get("usage") or {}
     stage_tok = {s: (usage.get(s) or {}).get("prompt", 0) + (usage.get(s) or {}).get("completion", 0) for s in STAGES}

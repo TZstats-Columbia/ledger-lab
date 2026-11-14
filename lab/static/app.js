@@ -16,6 +16,7 @@ const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" :
 const short = (m) => String(m || "").replace("openai/", "").replace("qwen/", "");
 
 let CFG = null, CUR = null, ES = null, STATE = null, keyInfo = null, LIVE = null, TICK = null;
+let EVENTS = [], REPLAY = null;          // a saved sample's events, and the replay in progress
 const store = {
   get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { sessionStorage.setItem(k, v); } catch {} },
@@ -159,7 +160,7 @@ async function loadProjects() {
   const ps = await api("/api/projects");
   $("#projects").innerHTML = ps.length ? ps.map((p) => `
     <li data-id="${p.id}" class="${CUR === p.id ? "on" : ""}">
-      <div>${esc(p.name || p.id)}</div>
+      <div>${esc(p.name || p.id)}${p.sample ? ' <span class="pill muted tiny">sample</span>' : ""}</div>
       <div class="dots">${CFG.build_stages.map((s) => `<span class="dot ${p.stages[s] || ""}" title="${CFG.stage_titles[s]}: ${p.stages[s] || "pending"}"></span>`).join("")}</div>
     </li>`).join("") : `<li class="muted small">No projects yet.</li>`;
   $$("#projects li[data-id]").forEach((li) => (li.onclick = () => openProject(li.dataset.id)));
@@ -169,6 +170,7 @@ function showHome() {
   CUR = null; location.hash = ""; if (ES) ES.close(); clearInterval(TICK);
   $("#main").innerHTML = ""; $("#main").append($("#tpl-home").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.remove("on"));
+  showSamples();
   $("#createForm").onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -191,7 +193,31 @@ function showHome() {
   };
 }
 
-async function openProject(pid) {
+async function showSamples() {
+  let ss = [];
+  try { ss = await api("/api/samples"); } catch { return; }
+  if (!ss.length || !$("#samples")) return;
+  $("#samples").hidden = false;
+  $("#sampleList").innerHTML = ss.map((x) => {
+    const m = x.summary || {};
+    const facts = [m.claims != null && `${m.claims} claims`, m.assumptions != null && `${m.assumptions} assumptions`,
+      m.challenges != null && `${m.challenges} challenges`, m.compression && `digest ${m.compression}× smaller than the paper and code`,
+      m.minutes && `${Math.round(m.minutes)} minutes on one free key`].filter(Boolean).join(" · ");
+    return `<div class="sample"><div><b>${esc(x.title)}</b><div class="muted small">${esc(facts)}</div></div>
+      <button class="primary" data-sample="${esc(x.name)}">Open and replay</button></div>`;
+  }).join("");
+  $$("[data-sample]").forEach((b) => (b.onclick = async () => {
+    b.disabled = true; b.textContent = "Opening…";
+    try {
+      const r = await api(`/api/samples/${encodeURIComponent(b.dataset.sample)}/open`, { method: "POST" });
+      await loadProjects();
+      await openProject(r.id, { replay: true });
+    } catch (e) { b.disabled = false; b.textContent = "Open and replay"; $("#createStatus").textContent = e.message; }
+  }));
+}
+
+async function openProject(pid, opts = {}) {
+  stopReplay();
   CUR = pid; location.hash = pid;
   $("#main").innerHTML = ""; $("#main").append($("#tpl-project").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.toggle("on", li.dataset.id === pid));
@@ -207,9 +233,44 @@ async function openProject(pid) {
   LIVE = freshLive();
   buildFlow(); buildCounters();
   await refresh();
-  startEvents();
   clearInterval(TICK);
   TICK = setInterval(tickClock, 1000);
+  if (STATE.sample) {
+    if (ES) ES.close();
+    const txt = await api(`/api/projects/${pid}/file?path=events.jsonl`);
+    EVENTS = txt.split("\n").filter((x) => x.trim()).map((x) => JSON.parse(x));
+    $("#replayBtn").onclick = () => replayRun();
+    if (opts.replay) replayRun();
+    else { EVENTS.forEach((d) => { rawLine(d); handle(d); }); syncFlowWithState(); }
+    return;
+  }
+  startEvents();
+}
+
+// ------------------------------------------------------------------ replaying a saved sample
+const PACE = { stage: 900, step: 650, think: 420, wait: 160, result: 1600, info: 200, warn: 300, error: 300 };
+function stopReplay() { if (REPLAY) { clearTimeout(REPLAY.timer); REPLAY = null; } }
+function replayRun() {
+  stopReplay();
+  LIVE = freshLive(); buildFlow(); buildCounters();
+  $("#feed").innerHTML = ""; $("#log").innerHTML = "";
+  showTab("activity");
+  $("#now").hidden = false; setNow("Replaying the saved run…");
+  const t0 = EVENTS.length ? new Date(EVENTS[0].t).getTime() : 0;
+  REPLAY = { i: 0, timer: null, t0, secs: 0 };
+  $("#replayBtn").textContent = "Replay from the start";
+  const next = () => {
+    if (!REPLAY) return;
+    if (REPLAY.i >= EVENTS.length) {
+      $("#now").hidden = true; REPLAY = null; syncFlowWithState(); updateCounters();
+      return;
+    }
+    const d = EVENTS[REPLAY.i++];
+    REPLAY.secs = (new Date(d.t).getTime() - t0) / 1000;
+    rawLine(d); handle(d); updateCounters();
+    REPLAY.timer = setTimeout(next, PACE[d.kind] ?? 120);
+  };
+  next();
 }
 
 function leanArms() {
@@ -243,7 +304,9 @@ function renderHeader() {
   const built = CFG.build_stages.every((x) => st(x) === "done");
   const started = CFG.build_stages.some((x) => st(x));
   const b = $("#buildBtn");
-  b.hidden = s.running || built;
+  $("#replayBtn").hidden = !s.sample;
+  $("#sampleBadge").hidden = !s.sample;
+  b.hidden = s.running || built || s.sample;
   b.textContent = started ? "Resume the build" : "Build the ledger";
   b.disabled = s.running;
   let dl = $("#kitBtn");
@@ -314,20 +377,23 @@ function setCtr(k, v) {
   if (el && el.textContent !== String(v)) { el.textContent = v; el.parentElement.classList.remove("bump"); void el.offsetWidth; el.parentElement.classList.add("bump"); }
 }
 function updateCounters() {
-  const h = STATE?.health && !STATE.health.error ? STATE.health : null;
+  // while a saved run replays, count from the replayed events, not from the finished ledger
+  const h = !REPLAY && STATE?.health && !STATE.health.error ? STATE.health : null;
   const c = LIVE.counters;
   setCtr("claims", Math.max(c.claims, h?.claims || 0));
   setCtr("assumptions", Math.max(c.assumptions, h?.assumptions || 0));
   setCtr("checks", h ? `${h.checks_passed}/${h.checks}` : `${c.checks_passed}/${c.checks}`);
   setCtr("challenges", Math.max(c.challenges, h?.challenges || 0));
   const t = (STATE?.usage || {})._total || { prompt: 0, completion: 0 };
-  setCtr("tokens", fmtK(t.prompt + t.completion));
+  const share = REPLAY && EVENTS.length ? REPLAY.i / EVENTS.length : 1;
+  setCtr("tokens", fmtK(Math.round((t.prompt + t.completion) * share)));
   tickClock();
 }
 function tickClock() {
   if (!LIVE) return;
   let secs = 0;
-  if (STATE?.running && LIVE.runStart) secs = (Date.now() - LIVE.runStart) / 1000;
+  if (REPLAY) secs = REPLAY.secs;
+  else if (STATE?.running && LIVE.runStart) secs = (Date.now() - LIVE.runStart) / 1000;
   else secs = CFG.build_stages.reduce((a, s) => a + 60 * ((STATE?.stages[s] || {}).minutes || 0), 0);
   setCtr("elapsed", secs ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}` : "0:00");
 }

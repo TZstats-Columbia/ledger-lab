@@ -48,6 +48,11 @@
       <li><b>Package</b><span>transfer card, checklist, code map</span></li>
     </ol>
   </section>
+  <section class="card" id="samples" hidden>
+    <h2>No key yet? Watch a saved run</h2>
+    <p class="muted small">A finished build shipped with the app. It replays step by step in the same view a live build uses, then shows the ledger and the transfer kit. No key and no tokens needed.</p>
+    <div id="sampleList" class="samples"></div>
+  </section>
   <section class="card" id="newForm">
     <h2>New paper</h2>
     <form id="createForm">
@@ -84,7 +89,9 @@
       <div id="pMeta" class="muted small"></div>
     </div>
     <div class="runctl">
+      <span id="sampleBadge" class="pill muted" hidden title="A finished build shipped with the app. It replays; it does not call Groq.">saved sample</span>
       <span id="runState" class="pill muted">idle</span>
+      <button id="replayBtn" class="primary" hidden>Replay the run</button>
       <button id="buildBtn" class="primary">Build the ledger</button>
       <button id="stopBtn" class="danger ghost" hidden>Stop</button>
     </div>

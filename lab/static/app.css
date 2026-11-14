@@ -234,3 +234,6 @@ a.btn.ghost { background: transparent; font-weight: 500; }
   .phead { flex-direction: column; } .runctl { justify-content: flex-start; }
 }
 .md li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
+.samples { display: grid; gap: 8px; }
+.sample { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); flex-wrap: wrap; }
+.pill.tiny { font-size: 10px; padding: 0 6px; }

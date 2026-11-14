@@ -1,0 +1,33 @@
+{
+  "claims": 61,
+  "assumptions": 14,
+  "by_status": {
+    "CODE_FACT": 31,
+    "PROVEN": 13,
+    "ASSUMED_EXPLICIT": 13,
+    "ASSERTED": 10,
+    "SHOWN": 7,
+    "ASSUMED_IMPLICIT": 1
+  },
+  "established_share": 0.68,
+  "contested": 0,
+  "checks": 3,
+  "checks_passed": 0,
+  "evidence_problems": [],
+  "missing_quotes": [],
+  "challenges": 16,
+  "challenges_by_resolution": {
+    "claim_downgraded": 8,
+    "open": 2,
+    "upheld_claim": 1,
+    "claim_narrowed": 4,
+    "to_author": 1
+  },
+  "adversary_raised": 16,
+  "author_questions": 0,
+  "author_questions_by_priority": {},
+  "valid": true,
+  "validator": "VALID\nclaims: 61 {'ASSERTED': 10, 'PROVEN': 13, 'SHOWN': 7, 'CODE_FACT': 31}\nassumptions: Counter({'explicit': 13, 'implicit': 1})\nchallenges: 16 {'claim_downgraded': 8, 'open': 2, 'upheld_claim': 1, 'claim_narrowed': 4, 'to_author': 1}\nauthor questions: 0 Counter()",
+  "status_changes_after_adversary": 6,
+  "claims_added_after_adversary": 1
+}

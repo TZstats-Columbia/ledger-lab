@@ -50,6 +50,12 @@ python lab/app.py                                      # open http://127.0.0.1:8
    The **Overview** tab shows how much smaller the outputs are than the paper and code, the tokens spent by step and by model, and how many reads of the digest pay back the build.
 4. **Optional: test it.** The **Test it** tab runs Study 1: an independent agent that never sees the ledger writes questions with gold answers; **you review the gold answers and lock them**; then *closed book* (one paragraph), an *unverified summary* and the *ledger* answer from their own material only, and a blind grader scores every answer 0–2 and flags overclaims. Five arms (adding the final package and the raw paper and code) on the Developer plan. On one free key the test usually needs a second day or a second key.
 
+## Saved sample runs (no key needed)
+
+The home page lists finished builds shipped in `samples/`. **Open and replay** copies one into your projects and replays its build step by step in the live view, then shows its ledger, kit and overview, without a key or any tokens. A sample replays; it cannot be re-run.
+
+To add one: build a paper, then `python scripts/save_sample.py workspaces/<project id> <name>`. It keeps the project state, the build's events and the outputs, and leaves out the paper text, the authors' code and any evaluation. `python scripts/export_replay.py workspaces/<project id>` writes the same run as the front page's replay (`site/example/`).
+
 ## Groq's free plan, and how the harness copes
 
 Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow **8K tokens per minute** and **1K requests per day**, and Groq's docs give **200K tokens per day**. The minute window refills continuously (about 133 tokens a second). Only the prompt has to fit under 8K; the completion cap does not count against it. The page reads your limits when you click **Check key** and picks a harness:
@@ -92,6 +98,7 @@ lab/                 the app: app.py (server), pipeline.py (stages, metrics, rep
 framework/           a pinned copy of the executable-paper framework: the claim-ledger skill (rules, schema, templates,
                      scripts), the extractor and adversary prompts. SOURCE.md says which commit.
 site/                the student front page (static), with a replay of a real run in site/example/
+samples/             finished builds that open and replay in the app without a key
 scripts/sync_framework.py   refresh framework/ from a clone of executable-paper
 tests/               a mock Groq server and an end-to-end run against it (no key, no cost)
 workspaces/          your projects (git-ignored)

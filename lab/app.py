@@ -119,6 +119,19 @@ async def new_project(name: str = Form(""), paper_url: str = Form(""), code_url:
     return {"id": p.id}
 
 
+@app.get("/api/samples")
+def samples():
+    return P.list_samples()
+
+
+@app.post("/api/samples/{name}/open")
+def open_sample(name: str):
+    try:
+        return {"id": P.open_sample(name).id}
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
 @app.get("/api/projects/{pid}")
 def project(pid: str):
     p = _project(pid)
@@ -141,6 +154,8 @@ async def run(pid: str, request: Request, x_groq_key: str | None = Header(None))
     p = _project(pid)
     if pid in RUNNERS and RUNNERS[pid].is_alive():
         raise HTTPException(409, "This project is already running.")
+    if p.state().get("sample"):
+        raise HTTPException(400, "This is a saved sample run; it replays but does not run. Start a new paper to build one.")
     body = await request.json()
     stages = [s for s in body.get("stages", []) if s in P.STAGES]
     if not stages:
