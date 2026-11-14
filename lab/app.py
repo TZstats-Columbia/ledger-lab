@@ -73,7 +73,7 @@ def index():
 @app.get("/api/config")
 def config():
     return {"models": list(PRICES), "default_model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"),
-            "key_in_env": bool(_env_keys()), "keys_in_env": len(split_keys(_env_keys())), "arms": P.ARMS, "stages": P.STAGES,
+            "key_in_env": bool(_env_keys()), "in_codespace": os.environ.get("CODESPACES") == "true", "keys_in_env": len(split_keys(_env_keys())), "arms": P.ARMS, "stages": P.STAGES,
             "stage_titles": P.STAGE_TITLES, "build_stages": P.BUILD_STAGES, "eval_stages": P.EVAL_STAGES,
             "categories": P.CATEGORIES}
 

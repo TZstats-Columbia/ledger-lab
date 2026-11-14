@@ -53,7 +53,9 @@ function keyPill(text, cls) {
   const has = $("#key").value.trim() || CFG.key_in_env;
   const n = $("#key").value.trim().split(/[\s,;]+/).filter(Boolean).length;
   p.textContent = has ? (n ? (n > 1 ? `${n} keys entered` : "key entered")
-    : (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from .env` : "key from .env")) : "no key";
+    : (CFG.in_codespace ? (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from Codespace secrets` : "key from Codespace secret")
+      : (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from .env` : "key from .env")))
+    : (CFG.in_codespace ? "no key: add the GROQ_API_KEY secret or paste one" : "no key");
   p.className = "pill " + (has ? "muted" : "warn");
 }
 
