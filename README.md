@@ -8,7 +8,7 @@ Everything runs in your own Codespace or on your laptop. Your Groq key stays in 
 
 **Front page for students:** <https://ledger-lab-columbia.vercel.app> (the static page in `site/`, deployed to the Vercel project `ledger-lab`). It explains the steps and has an *Open in GitHub Codespaces* button. The full app cannot run on Vercel itself (runs take minutes and execute the authors' code), so it runs in each student's Codespace. The button opens a Codespace on `main`. After changing `site/`, redeploy it to that project.
 
-**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. When it opens, the app is already running: open the **Ports** tab and click the globe icon next to port 8000. Paste your Groq key at the top of the page.
+**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. On the create page, paste your Groq key into the `GROQ_API_KEY` secret (required). `GROQ_API_KEY_2` is optional, for a key from a second Groq organisation. When the Codespace opens, the app is already running: open the **Ports** tab and click the globe icon next to port 8000. The badge at the top should read *key from Codespace secret*. Without the secret, paste a key at the top of the page instead.
 
 **On your laptop.** Python 3.10+ and `poppler` (for `pdftotext`; optional, the app falls back to `pypdf`).
 ```bash

@@ -8,8 +8,8 @@
     "8000": { "label": "Ledger Lab", "onAutoForward": "openBrowser" }
   },
   "secrets": {
-    "GROQ_API_KEY": { "description": "Optional: your Groq API key (console.groq.com/keys). You can paste it in the page instead." },
-    "GROQ_API_KEY_2": { "description": "Optional: a key from a second Groq organisation; it doubles the free daily budget." }
+    "GROQ_API_KEY": { "description": "Required: your Groq API key from console.groq.com/keys." },
+    "GROQ_API_KEY_2": { "description": "Optional: a key from a second Groq organisation. It doubles the free daily budget. Leave blank if you have one key." }
   },
   "customizations": { "codespaces": { "openFiles": ["README.md"] } }
 }
