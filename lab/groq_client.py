@@ -226,7 +226,7 @@ def _lane_state(name: str) -> dict:
     st = _LANES.get(name)
     if st is None:
         st = _LANES[name] = {"tpm": None, "left": None, "at": 0.0, "rpd_left": None, "blocked_until": 0.0,
-                             "inflight": 0, "last_used": 0.0, "busy": 0}
+                             "inflight": 0, "last_used": 0.0, "busy": 0, "eff": 1.0}
         h = load_quota()["headers"].get(name)                  # warm start from the last headers we saw
         if h:
             try:
@@ -277,11 +277,12 @@ class Router:
 
     @staticmethod
     def _avail(st, now) -> float:
-        tpm = st["tpm"] or FREE_TPM
+        tpm = (st["tpm"] or FREE_TPM) * st.get("eff", 1.0)
         if st["left"] is None:
             base = tpm
         else:
-            base = min(tpm, st["left"] + max(0.0, now - st["at"]) * tpm / 60)
+            base = min(tpm, st["left"] - (st["tpm"] or FREE_TPM) * (1 - st.get("eff", 1.0))
+                       + max(0.0, now - st["at"]) * tpm / 60)
         return base - st["inflight"]
 
     def pick(self, raw: int, cap: int = 0):
@@ -305,7 +306,7 @@ class Router:
                     continue
                 avail = self._avail(st, now)
                 if avail < need:
-                    waits.append((need - avail) / (tpm / 60) + 0.5)
+                    waits.append((need - avail) / (tpm * st.get("eff", 1.0) / 60) + 0.5)
                     continue
                 ready.append((st["last_used"], -(self.daily_budget - q["lanes"].get(n, 0)), key, m, n, need))
             if ready:
@@ -329,9 +330,18 @@ class Router:
             _learn(lane, headers)
 
     def ok(self, lane: str):
-        """A request on this lane succeeded: forget its busy streak."""
+        """A request on this lane succeeded: forget its busy streak, and slowly trust its headers again."""
         with _LLOCK:
-            _lane_state(lane)["busy"] = 0
+            st = _lane_state(lane)
+            st["busy"] = 0
+            st["eff"] = min(1.0, st.get("eff", 1.0) + 0.02)
+
+    def tighten(self, lane: str):
+        """Groq refused on the minute limit although our booking said there was room: this lane's real limit is
+        tighter than its headers show (seen on qwen). Use 15% less of its minute window, down to half."""
+        with _LLOCK:
+            st = _lane_state(lane)
+            st["eff"] = max(0.5, round(st.get("eff", 1.0) * 0.85, 3))
 
     def busy(self, lane: str, said: str):
         """Groq refused without naming a limit (overloaded model): back off 15 s, 30 s, 60 s ... up to 5 min."""
@@ -520,8 +530,11 @@ class Groq:
                     said = r.text[:140]
                 if self.router:
                     if limit:
+                        if not daily:
+                            self.router.tighten(lane)
                         self.router.block(lane, max(ra, 3600) if daily and ra < 60 else ra,
-                                          "daily limit reached" if daily else "minute limit reached", daily=daily)
+                                          ("daily limit reached" if daily else "minute limit reached")
+                                          + (f" (Groq: {said})" if said else ""), daily=daily)
                     else:
                         self.router.busy(lane, said)
                     continue
