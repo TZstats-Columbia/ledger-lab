@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python lab/app.py                                      # open http://127.0.0.1:8000
 ```
 
-**A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). The team's guide to keys and credits: `docs/GROQ.md` in [executable-paper](https://github.com/TZstats-Columbia/executable-paper).
+**A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). A second key from another Groq organisation doubles the daily budget: paste both, separated by a comma. The team's guide to keys and credits: `docs/GROQ.md` in [executable-paper](https://github.com/TZstats-Columbia/executable-paper).
 
 ## What you do
 
@@ -49,19 +49,28 @@ python lab/app.py                                      # open http://127.0.0.1:8
 
 ## Groq's free plan, and how the harness copes
 
-Free plan, per model (console.groq.com/docs/rate-limits, November 2026): gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow **8K tokens per minute** and **200K tokens per day** (30 requests per minute, 1K per day). A single request larger than 8K tokens is refused. The page reads your limits when you click **Check key** and picks a harness:
+Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow **8K tokens per minute** and **1K requests per day**, and Groq's docs give **200K tokens per day**. The minute window refills continuously (about 133 tokens a second). Only the prompt has to fit under 8K; the completion cap does not count against it. The page reads your limits when you click **Check key** and picks a harness:
 
 | | Full (Developer plan) | Lean (free plan) |
 |---|---|---|
-| Each turn sends | the whole conversation (trimmed past ~85K tokens) | a short rules card, the task, the agent's own notes, and only the latest tool result: always under the minute limit |
-| Memory | the conversation | a `note` tool and the files the agent writes |
-| Models | the one you pick | build steps rotate across all three models; a router reads Groq's rate-limit headers and counts each model's daily tokens, and sends each request where there is room |
-| Evaluation | 25 questions, five arms | 10 questions, three arms (closed, summary, ledger) by default; arms and grader pinned to one model so the comparison is fair |
+| How the work is done | agents with tools, each with its whole conversation (trimmed past ~85K tokens) | **the harness drives every step**, one bounded request at a time: each part of the paper (~6K characters) and of the code gets one call that returns ledger items, a check script is written and run, each group of claims gets one adversary call and each group of challenges one adjudication call, and every result is merged only if the ledger still validates. Free agents on 8K-token turns re-read page 1 and saved nothing (live: 55 turns, 0 claims), so lean mode does not use them |
+| Answering the test | each arm reads its own folder | every arm gets the passages of its own material that share the most words with the questions (about 7K characters), the same retrieval for every arm |
+| Models | the one you pick | the router **alternates** every request across all three models, and across every key you give |
+| Evaluation | 25 questions, five arms | 10 questions, three arms (closed, summary, ledger) by default; each batch of questions goes to one model, **the same model in every arm**, so arms stay comparable; grading is pinned to one model |
 | Out of quota | — | the step pauses and keeps its progress; run it again after the daily reset |
 
-The sidebar shows **today's budget** per model: tokens used and left of the 200K, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
+### Rate limits: what keeps a first run from being refused
 
-Rough sizes: a full build plus a quick test is about 0.5–1M tokens. On the free plan that is one to two days of quota. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+- **The router books capacity before it sends.** It knows each lane's (key + model) minute window from Groq's headers, books the request's tokens, and picks the least recently used lane that has room. When every lane is full it waits a few seconds instead of sending and being refused. A live run of 55 calls got no 429 at all.
+- **Several keys.** Paste keys separated by commas, or put `GROQ_API_KEY_2` (and `_3` ...) in `.env`. Only keys from **different Groq organisations** add quota; two keys of one organisation share it.
+- **Every model is probed at Check key** (one tiny request per key and model), so the router starts with real limits, and a model or key that is out for the day is known before the run starts.
+- **A plan before each run.** The page estimates the tokens the steps need and compares them with what your keys have left today. If it will not fit, it says so before you start, and the run pauses cleanly when the budget runs out.
+- **A daily limit is remembered** across restarts of the app (`workspaces/_quota.json`), and a request Groq calls too large is retried with less context instead of failing the step.
+- **No step can loop.** Every lean step is a fixed number of calls set by the paper's and the code's size, so the plan line is close to what a run spends, and nothing re-reads. (The agent loop that the full harness uses also has a read guard now: it tracks what was read, refuses re-reads of the same pages, makes an agent save before reading on, and refuses a whole-file rewrite of `ledger.yaml` that would drop items.)
+
+The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
+
+Rough sizes: see the plan line at the start of each run. A full lean run on a 20-page paper is about 0.5-0.7M tokens, which fits in one day with two keys from different organisations (about 1.1M a day), or takes two days with one key. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 
@@ -91,4 +100,4 @@ python tests/mock_groq.py 8765 &                                     # add 25000
 GROQ_BASE_URL=http://127.0.0.1:8765/openai/v1 PORT=8011 python lab/app.py &
 python tests/e2e_mock.py http://127.0.0.1:8011 http://127.0.0.1:8765
 ```
-The mock enforces the free plan's 8K-token request limit and sends one 429, so the run exercises lean mode, the router's model switch, the pause after the test is written, grading and the report.
+The mock enforces the free plan's 8K-token request limit and sends one 429, so the run exercises lean mode, the router's model switch, the harness's paper and question passes, the pause after the test is written, grading and the report. Add `E2E_KEYS="gsk_a,gsk_b"` to the last command to exercise two keys. `LEDGER_LAB_WORKSPACES` keeps the mock's projects and quota counts out of your real `workspaces/`.

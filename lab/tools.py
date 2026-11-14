@@ -228,7 +228,8 @@ class Toolbox:
         else:
             raise ToolError("give `path` or `code`")
         env = dict(os.environ)
-        env.pop("GROQ_API_KEY", None)                      # the authors' code never needs the key
+        for name in [n for n in env if n.startswith("GROQ_API_KEY")]:
+            env.pop(name)                                   # the authors' code never needs a key
         env["PYTHONPATH"] = os.pathsep.join([str(self.root / "source" / "code"), env.get("PYTHONPATH", "")])
         env["PYTHONIOENCODING"] = "utf-8"
         env["MPLBACKEND"] = "Agg"
@@ -261,6 +262,7 @@ class Toolbox:
             items = items.get(section, [items])
         if not isinstance(items, list) or not all(isinstance(x, dict) and x.get("id") for x in items):
             raise ToolError("items_yaml must be a YAML list of mappings, each with an id")
+        items = [_unbool(x) for x in items]
         L = yaml.safe_load(fp.read_text(encoding="utf-8")) if fp.exists() else {}
         L = L or {}
         L.setdefault("schema", "claim-ledger/v1")
@@ -283,6 +285,17 @@ class Toolbox:
     def t_finish(self, summary):
         self.finished = summary or "done"
         return "ok"
+
+
+def _unbool(x):
+    """YAML 1.1 reads an unquoted yes / no / on / off as true / false, but the ledger schema wants the words
+    (transfer.portable: yes|no|conjectured). Models write them unquoted all the time; turn them back."""
+    if isinstance(x, dict):
+        return {k: ("yes" if v is True else "no" if v is False else _unbool(v)) if k in ("portable",) else _unbool(v)
+                for k, v in x.items()}
+    if isinstance(x, list):
+        return [_unbool(v) for v in x]
+    return x
 
 
 def validate(fp: Path) -> str:

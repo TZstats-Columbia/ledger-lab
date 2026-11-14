@@ -16,7 +16,7 @@ import uvicorn
 TPM = int(sys.argv[2]) if len(sys.argv) > 2 else 8000
 app = FastAPI()
 steps = defaultdict(int)
-stats = {"calls": 0, "max_est": 0, "by_model": defaultdict(int), "first429": False, "413": 0}
+stats = {"calls": 0, "max_est": 0, "by_model": defaultdict(int), "by_key": defaultdict(int), "first429": False, "413": 0}
 
 
 def hdr(model):
@@ -113,6 +113,7 @@ async def chat(req: Request):
         return JSONResponse({"error": {"message": "Rate limit reached for model on tokens per minute (TPM)"}},
                             status_code=429, headers={**hdr(model), "retry-after": "3"})
     stats["by_model"][model] += 1
+    stats["by_key"][req.headers.get("authorization", "")[-4:]] += 1
     system = b["messages"][0]["content"] if b["messages"][0]["role"] == "system" else ""
     user = next((m["content"] for m in b["messages"] if m["role"] == "user"), "")
     tools = {t["function"]["name"] for t in b.get("tools") or []}
@@ -127,6 +128,56 @@ async def chat(req: Request):
                 s = (ord(L) + int(q[1:])) % 3
                 out[q][L] = {"score": s, "overclaim": s == 0 and L == "Y", "note": f"mock {s}"}
         return reply(model, json.dumps(out))
+    if not tools and "Reply with ONLY a JSON object with two keys" in user:   # lean paper pass, one part
+        i = re.search(r"Part (\d+) of", user).group(1)
+        return reply(model, json.dumps({
+            "assumptions": [{"id": f"A-MK-P{i}", "text": f"Mock assumption from part {i}.", "origin": "explicit",
+                             "testable": "structural_check", "source": [{"loc": f"part {i}", "quote": "Observations are independent"}]}],
+            "claims": [{"id": f"C-MK-P{i}", "text": f"Mock claim from part {i}.", "kind": "interpretive",
+                        "status": "ASSERTED", "source": [{"loc": f"part {i}", "quote": "Shrinkage helps"}],
+                        "evidence": [], "depends_on": [f"A-MK-P{i}"], "transfer": {"portable": "yes", "note": ""}}]}))
+    if not tools and "Propose 0-3 test questions" in user:                   # lean question pass, one part
+        i = int(re.search(r"Source part (\d+) of", user).group(1))
+        cats = ["facts", "stated_vs_assumed", "traps", "escalation", "visitor_fit"]
+        return reply(model, json.dumps([{"id": "x", "category": cats[(i * 4 + j) % 5],
+                                         "question": f"Mock question {i}.{j}?", "gold": "Mock gold.",
+                                         "status": "asserted", "must": ["point"], "overclaim_if": "", "where": "Sec 1"}
+                                        for j in range(4)]))
+    if not tools and user.startswith("Code part"):                           # lean code pass, one part
+        m = re.search(r"source/code/(\S+) lines (\d+)-(\d+)", user)
+        rel, a = m.group(1), m.group(2)
+        cid = "C-CODE-" + re.sub(r"[^A-Za-z]", "", rel.split(".")[0]).upper()[:10] + "-L" + a
+        return reply(model, json.dumps({"claims": [{"id": cid, "text": f"Mock code fact from {rel}.", "kind": "computational",
+                                                    "status": "CODE_FACT", "source": [{"loc": f"{rel}:L{a}", "quote": "def"}],
+                                                    "evidence": [{"type": "code", "ref": f"{rel}:L{a}"}]}]}))
+    if not tools and user.startswith("Write ONE Python check script"):       # lean checks
+        ids = re.findall(r"^(C-[\w-]+) \[", user, re.M)
+        script = ("import json\nprint(json.dumps({'check': 'S1_mock', 'claims': %r, 'pass': True, 'result': 1}))\n"
+                  % ids[:1])
+        return reply(model, json.dumps({"script": script}))
+    if not tools and "Reply with ONLY a JSON object {\"answers\"" in user:  # lean answering, one batch
+        ids = re.findall(r"^(Q\d+)\. ", user, re.M)
+        return reply(model, json.dumps({"answers": [{"id": i, "answer": f"Mock answer to {i}", "support": "assumed",
+                                                      "cite": "x"} for i in ids]}))
+    if not tools and user.startswith("Claims group"):                        # lean adversary, one group
+        ids = re.findall(r"^- id: (C-[\w-]+)", user, re.M) or re.findall(r"\bid: (C-[\w-]+)", user)
+        ch = [{"id": "XA-ALL", "target": "C-SH-ALL" if "C-SH-ALL" in ids else ids[0], "attack": "scope_overreach",
+               "argument": "Not always.", "evidence": []}] if ids else []
+        return reply(model, json.dumps({"new_challenges": ch, "missed_items": [], "verified_ok": ids[1:2]}))
+    if not tools and user.startswith("Mode: adjudicate. Settle"):            # lean adjudication, one group
+        cid = re.search(r'"id": "(XA-[\w-]+)"', user).group(1)
+        tgt = re.search(r'"target": "(C-[\w-]+)"', user).group(1)
+        return reply(model, json.dumps({
+            "challenges": [{"id": cid, "target": tgt, "attack": "scope_overreach", "argument": "Not always.",
+                            "raised_by": "adversary", "resolution": "to_author", "resolution_note": "scope is the authors' call",
+                            "author_question": "Q-SCOPE"}],
+            "claims": [],
+            "author_questions": [{"id": "Q-SCOPE", "question": "Is the claim meant only for small means?", "blocks": [tgt],
+                                  "why_not_resolvable": "intended scope is the authors' call", "answer_format": "yes/no",
+                                  "default_if_unanswered": "read it narrowly", "priority": "high"}]}))
+    if not tools and "Pick exactly" in user:                                  # lean question pass, selection
+        n = int(re.search(r"Pick exactly (\d+)", user).group(1))
+        return reply(model, json.dumps(re.findall(r"^(c\d+) ", user, re.M)[:n]))
     if not tools:
         return reply(model, "Mock text: " + user[:80].replace("\n", " "))
 
