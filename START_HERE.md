@@ -1,11 +1,10 @@
 # Welcome to Ledger Lab
 
-**The app opens in a new browser tab by itself** within a minute of this Codespace starting. You don't need to touch any code.
+**The app opens by itself** in a tab next to this page, about a minute after the Codespace starts. You don't need to touch any code.
 
-If no tab opened, your browser probably blocked the pop-up. Use either of these instead:
-
-- Click the **Ledger Lab** link printed in the terminal panel below.
-- Or open the **Ports** tab next to the terminal and click the globe icon next to port 8000.
+- If VS Code asks whether you trust the authors of the files in this folder, click **Trust Folder & Continue**.
+- For the app in a full browser tab, click the **Ledger Lab** link printed in the terminal below.
+- If the app tab didn't open, open the **Ports** tab next to the terminal and click the globe icon next to port 8000.
 
 ## Then, in the app
 
