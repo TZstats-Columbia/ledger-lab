@@ -3,13 +3,37 @@
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
   "postCreateCommand": "sudo apt-get update && sudo apt-get install -y poppler-utils && pip install -r requirements.txt",
   "postStartCommand": "nohup bash -c 'HOST=0.0.0.0 python lab/app.py > /tmp/ledger-lab.log 2>&1 &' > /dev/null 2>&1",
-  "forwardPorts": [8000],
+  "forwardPorts": [
+    8000
+  ],
   "portsAttributes": {
-    "8000": { "label": "Ledger Lab", "onAutoForward": "openBrowser" }
+    "8000": {
+      "label": "Ledger Lab",
+      "onAutoForward": "openBrowser"
+    }
   },
   "secrets": {
-    "GROQ_API_KEY": { "description": "Required: your Groq API key from console.groq.com/keys." },
-    "GROQ_API_KEY_2": { "description": "Optional: a key from a second Groq organisation. It doubles the free daily budget. Leave blank if you have one key." }
+    "GROQ_API_KEY": {
+      "description": "Required: your Groq API key from console.groq.com/keys."
+    },
+    "GROQ_API_KEY_2": {
+      "description": "Optional: a key from a second Groq organisation. It doubles the free daily budget. Leave blank if you have one key."
+    }
   },
-  "customizations": { "codespaces": { "openFiles": ["README.md"] } }
+  "customizations": {
+    "codespaces": {
+      "openFiles": [
+        "START_HERE.md"
+      ]
+    },
+    "vscode": {
+      "settings": {
+        "workbench.editorAssociations": {
+          "START_HERE.md": "vscode.markdown.preview.editor"
+        },
+        "workbench.startupEditor": "none"
+      }
+    }
+  },
+  "postAttachCommand": "bash scripts/codespace_welcome.sh"
 }
