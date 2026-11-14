@@ -1164,9 +1164,11 @@ class Runner(threading.Thread):
             before = self._items()
             got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                   label="adjudicate")
-            for c in got.get("challenges") or []:
-                if isinstance(c, dict):
-                    c.setdefault("raised_by", "adversary")
+            known_q = {q.get("id") for q in (L.get("author_questions") or []) + [x for x in got.get("author_questions") or []
+                                                                                  if isinstance(x, dict)]}
+            got["challenges"] = _settle_fill(grp, got.get("challenges"), known_q)
+            got["claims"] = _claims_fill(byid, got.get("claims"), {c.get("id") for c in L.get("challenges") or []}
+                                         | {c["id"] for c in got["challenges"]})
             kept += self._merge(box, got, ("author_questions", "claims", "challenges"), "adjudicate")
             prog["done"].append(gi)
             prog_f.write_text(json.dumps(prog))
@@ -1720,6 +1722,77 @@ class Runner(threading.Thread):
         return grades
 
 
+ATTACKS = ["evidence_gap", "scope_overreach", "paper_code_divergence", "internal_inconsistency", "numerical_mismatch",
+           "unstated_dependency", "reproducibility", "underspecified"]
+RESOLUTIONS = ["upheld_claim", "claim_narrowed", "claim_downgraded", "open", "to_author"]
+
+
+CLAIM_STATUSES = set(json.loads((SKILL_DIR / "schema" / "ledger.schema.json").read_text(encoding="utf-8"))
+                     ["properties"]["claims"]["items"]["properties"]["status"].get("enum", []))
+
+
+def _claims_fill(byid: dict, returned, challenge_ids: set) -> list[dict]:
+    """A claim changed while settling keeps everything from its original except what settling may change (text,
+    status, qualifier, evidence added); its challenges list keeps only ids that exist. Small models otherwise rename
+    the kind or cite a challenge id they made up, and the whole claim is rejected."""
+    out = []
+    for c in returned or []:
+        if not isinstance(c, dict) or c.get("id") not in byid:
+            continue
+        o = dict(byid[c["id"]])
+        for k in ("text", "qualifier"):
+            if isinstance(c.get(k), str) and c[k].strip():
+                o[k] = c[k]
+        if c.get("status") in CLAIM_STATUSES:
+            o["status"] = c["status"]
+        if isinstance(c.get("evidence"), list):
+            have = {str(e.get("ref")) for e in o.get("evidence") or [] if isinstance(e, dict)}
+            o["evidence"] = (o.get("evidence") or []) + [e for e in c["evidence"] if isinstance(e, dict)
+                                                         and e.get("type") and str(e.get("ref")) not in have]
+        chs = [x for x in (o.get("challenges") or []) + (c.get("challenges") or []) if x in challenge_ids]
+        if chs:
+            o["challenges"] = list(dict.fromkeys(chs))
+        out.append(o)
+    return out
+
+
+def _settle_fill(group: list[dict], returned, known_q: set | None = None) -> list[dict]:
+    """Small models return settled challenges half-filled: no resolution, the resolution typed into `attack`, the
+    target or argument left out. Rebuild each from the adversary's original (same id) plus the model's verdict, and
+    record any challenge the model skipped as open, so every challenge reaches the ledger."""
+    orig = {c.get("id"): c for c in group if isinstance(c, dict)}
+    by_target = {c.get("target"): c.get("id") for c in group if isinstance(c, dict)}
+    out = {}
+    for c in returned or []:
+        if not isinstance(c, dict):
+            continue
+        cid = c.get("id") if c.get("id") in orig else by_target.get(c.get("target"))
+        if cid not in orig:
+            continue
+        o = orig[cid]
+        res = c.get("resolution")
+        if res not in RESOLUTIONS and c.get("attack") in RESOLUTIONS:
+            res = c["attack"]
+        res = res if res in RESOLUTIONS else "open"
+        item = {"id": cid, "target": o.get("target"), "attack": o.get("attack") if o.get("attack") in ATTACKS
+                else (c.get("attack") if c.get("attack") in ATTACKS else "underspecified"),
+                "argument": o.get("argument") or c.get("argument") or "", "raised_by": "adversary", "resolution": res,
+                "resolution_note": c.get("resolution_note") or c.get("note") or ""}
+        if o.get("evidence"):
+            item["evidence"] = o["evidence"]
+        if res == "to_author" and c.get("author_question") in (known_q or set()):
+            item["author_question"] = c["author_question"]
+        out[cid] = item
+    for cid, o in orig.items():
+        if cid not in out:
+            out[cid] = {"id": cid, "target": o.get("target"), "attack": o.get("attack") if o.get("attack") in ATTACKS
+                        else "underspecified", "argument": o.get("argument") or "", "raised_by": "adversary",
+                        "resolution": "open", "resolution_note": "not settled in this round"}
+            if o.get("evidence"):
+                out[cid]["evidence"] = o["evidence"]
+    return list(out.values())
+
+
 def _num(x):
     try:
         return round(float(x))
@@ -2121,8 +2194,9 @@ def stage_story(p: Project, stage: str) -> dict | None:
         parts = [f"{r[x]} {w}" for x, w in words.items() if r.get(x)]
         text = ("Each challenge was weighed against the paper, the code and the checks: "
                 + (", ".join(parts) if parts else "none was recorded") + ". "
-                + f"{h.get('status_changes_after_adversary', 0)} claims changed status, and "
-                  f"{h.get('author_questions', 0)} questions are left for the authors.")
+                + f"{_n(h.get('status_changes_after_adversary', 0), 'claim')} changed status, and "
+                  f"{_n(h.get('author_questions', 0), 'question')} {'is' if h.get('author_questions', 0) == 1 else 'are'} "
+                  "left for the authors.")
         return {"text": text, "numbers": {**{words[x]: r.get(x, 0) for x in words},
                                           "status_changes": h.get("status_changes_after_adversary", 0)}}
     if stage == "render":
