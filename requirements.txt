@@ -12,3 +12,5 @@ numpy
 scipy
 pandas
 matplotlib
+# Used by tests/e2e_mock.py to build a test PDF
+pymupdf
