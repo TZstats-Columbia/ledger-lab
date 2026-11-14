@@ -286,9 +286,20 @@ class Router:
                        + max(0.0, now - st["at"]) * tpm / 60)
         return base - st["inflight"]
 
-    def pick(self, raw: int, cap: int = 0):
+    def pick(self, raw: int, cap: int = 0, min_out: int = 0):
         """((key, model, lane, need), 0) if a lane can take the request now, else (None, seconds until one can).
-        `raw` is the unscaled prompt estimate; each model's need is raw x its learned scale + the completion cap."""
+        `raw` is the unscaled prompt estimate; each model's need is raw x its learned scale + the completion cap.
+        Models whose replies were capped below `min_out` (qwen's output limit) are used only if nothing else is."""
+        if min_out and any(_OUT_CAP.get(m, 1 << 30) >= min_out for m in self.models) and \
+                any(_OUT_CAP.get(m, 1 << 30) < min_out for m in self.models):
+            keep = [ln for ln in self.lanes if _OUT_CAP.get(ln[1], 1 << 30) >= min_out]
+            full, self.lanes = self.lanes, keep
+            try:
+                got = self.pick(raw, cap)
+            finally:
+                self.lanes = full
+            if got[0] is not None or got[1] < 60:
+                return got
         q = load_quota()
         now, waits, ready = time.time(), [], []
         with _LLOCK:
@@ -489,7 +500,7 @@ class Groq:
                 raise Cancelled()
             key, model, lane, need = self.key, self.model, lane_name(self.key, self.model), 0
             if self.router:
-                picked, wait = self.router.pick(_raw_est(clean, tools), min(cap, 4000))
+                picked, wait = self.router.pick(_raw_est(clean, tools), min(cap, 4000), min_out=min(cap, 2000))
                 if picked is None:
                     if wait > self.max_wait or waited + wait > 3 * self.max_wait:
                         raise QuotaPaused(f"All models are out of quota for about {_fmt_wait(wait)} more "
@@ -537,6 +548,9 @@ class Groq:
                 if self.router and "output tokens" in r.text.lower():
                     # qwen also limits OUTPUT tokens per minute (no header for it): rest the lane for the whole
                     # window and ask this model for shorter replies from now on
+                    if _OUT_CAP.get(model, 1 << 30) <= 800:
+                        self.router.busy(lane, "output-token minute limit, replies already at the 800-token floor")
+                        continue
                     _OUT_CAP[model] = max(800, int(body["max_completion_tokens"] * 0.75))
                     self.router.block(lane, max(ra, 60), f"output-token minute limit; replies capped at "
                                                          f"{_OUT_CAP[model]} tokens from now on")

@@ -878,7 +878,7 @@ class Runner(threading.Thread):
                      "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
                      "below say. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
                      + "\n\n# Functions in the code\n" + "\n".join(sigs)[:2600] + "\n\n# Template\n" + tmpl[:1600]}]
-            msgs, out = base, ""
+            msgs, out, best = base, "", None
             for attempt in range(3):
                 try:
                     m = self.client.chat(msgs, label="extract", max_tokens=4000, effort="low")
@@ -908,12 +908,17 @@ class Runner(threading.Thread):
                 crashed = [x for x in lines if '"error"' in x]
                 if lines and (not crashed or attempt == 2):
                     break
+                if lines:                                     # keep this run's results until a better one replaces them
+                    best = (script, (self.p.root / res_rel).read_text(encoding="utf-8"))
                 (self.p.root / res_rel).unlink(missing_ok=True)
                 why = ("These checks crashed:\n" + "\n".join(crashed)[:1200]) if lines else \
                     ("Running it printed no check lines. Output:\n" + out[-1200:])
                 msgs = base + [{"role": "assistant", "content": "```python\n" + script[:2500] + "\n```"},
                                {"role": "user", "content": why + "\n\nFix the calls (read the function signatures "
                                                            "above). Reply with the whole script in one ```python block."}]
+            if not (self.p.root / res_rel).exists() and best:
+                (self.p.root / script_rel).write_text(best[0], encoding="utf-8")     # fall back to the best run
+                (self.p.root / res_rel).write_text(best[1], encoding="utf-8")
             if not (self.p.root / res_rel).exists():
                 self.log("warn", "checks: no working check script; the ledger has no MEASURED claims")
                 return "no checks ran"
