@@ -43,6 +43,15 @@ class GroqError(Exception):
     pass
 
 
+class ModelOut(GroqError):
+    """A client pinned to one model found that model out of today's tokens (raised instead of a long wait, so the
+    caller can move the work to another model)."""
+
+    def __init__(self, model: str, wait: float):
+        super().__init__(f"{model} is out of today's free tokens (back in about {_fmt_wait(wait)})")
+        self.model, self.wait = model, wait
+
+
 class QuotaPaused(GroqError):
     """Every allowed model is out of quota for a long time (usually the daily limit). Resume later."""
 
@@ -304,6 +313,7 @@ class Router:
                 return got
         q = load_quota()
         now, waits, ready = time.time(), [], []
+        why: dict[str, str] = {}
         with _LLOCK:
             for key, m, n in self.lanes:
                 need = int(raw * _EST.get(m, 1.0)) + cap
@@ -314,13 +324,16 @@ class Router:
                 blocked = max(st["blocked_until"], q["blocked"].get(n, 0))
                 if q["lanes"].get(n, 0) + need > self.daily_budget or st["rpd_left"] == 0:
                     waits.append(6 * 3600)                     # out for the day (as far as we can tell)
+                    why.setdefault(m, "daily")
                     continue
                 if blocked > now:
                     waits.append(blocked - now)
+                    why.setdefault(m, "daily" if q["blocked"].get(n, 0) > now else "resting")
                     continue
                 avail = self._avail(st, now)
                 if avail < need:
                     waits.append((need - avail) / (tpm * st.get("eff", 1.0) / 60) + 0.5)
+                    why[m] = "minute"
                     continue
                 ready.append((st["last_used"], -(self.daily_budget - q["lanes"].get(n, 0)), key, m, n, need))
             if ready:
@@ -333,7 +346,20 @@ class Router:
         if not waits:
             raise GroqError(f"A request of ~{raw + cap} tokens is larger than every allowed model's tokens-per-minute "
                             "limit.")
+        self.last_why = why
         return None, min(waits)
+
+    def wait_reason(self) -> str:
+        """Plain words for the last wait: which models are out for today, resting, or at their minute limit."""
+        why = getattr(self, "last_why", {}) or {}
+        short = lambda m: m.split("/")[-1]                       # noqa: E731
+        parts = []
+        for kind, words in (("daily", "out of today's tokens"), ("resting", "resting after a refusal"),
+                            ("minute", "at the per-minute limit")):
+            ms = [short(m) for m, k in why.items() if k == kind]
+            if ms:
+                parts.append(f"{', '.join(ms)} {'is' if len(ms) == 1 else 'are'} {words}")
+        return "; ".join(parts) or "every model is at its minute limit"
 
     def release(self, lane: str, need: int, headers=None):
         """The request is answered (or failed): drop its booking and learn from Groq's headers."""
@@ -464,7 +490,8 @@ class Groq:
     mode); without one it always uses `model` with the first key."""
 
     def __init__(self, key: str, model: str, usage: Usage, cancel: threading.Event | None = None,
-                 log=None, max_tokens: int = 16384, router: Router | None = None, max_wait: float = 1800):
+                 log=None, max_tokens: int = 16384, router: Router | None = None, max_wait: float = 1800,
+                 fail_fast_daily: bool = False):
         self.keys = split_keys(key)
         if not self.keys:
             raise GroqError("No Groq API key. Paste one at the top of the page (docs/GROQ.md).")
@@ -477,6 +504,7 @@ class Groq:
             router.log = self.log
         self.max_tokens = max_tokens
         self.max_wait = max_wait
+        self.fail_fast_daily = fail_fast_daily
 
     @property
     def tpm(self) -> int | None:
@@ -504,11 +532,13 @@ class Groq:
             if self.router:
                 picked, wait = self.router.pick(_raw_est(clean, tools), min(cap, 4000), min_out=min(cap, 2000))
                 if picked is None:
+                    if self.fail_fast_daily and wait > 120 and "daily" in (getattr(self.router, "last_why", {}) or {}).values():
+                        raise ModelOut(self.router.models[0], wait)
                     if wait > self.max_wait or waited + wait > 3 * self.max_wait:
                         raise QuotaPaused(f"All models are out of quota for about {_fmt_wait(wait)} more "
                                           "(free plan daily limit). Progress is saved; run this step again later.")
                     if wait > 5:
-                        self.log("wait", f"every model is at its minute limit; waiting {_fmt_wait(wait)}")
+                        self.log("wait", f"{self.router.wait_reason()}; waiting {_fmt_wait(wait)}")
                     self._sleep(wait)
                     waited += wait
                     attempt -= 1                          # a wait is not a request

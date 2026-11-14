@@ -262,7 +262,7 @@ class Toolbox:
             items = items.get(section, [items])
         if not isinstance(items, list) or not all(isinstance(x, dict) and x.get("id") for x in items):
             raise ToolError("items_yaml must be a YAML list of mappings, each with an id")
-        items = [_unbool(x) for x in items]
+        items = [_drop_empty(_unbool(x)) for x in items]
         L = yaml.safe_load(fp.read_text(encoding="utf-8")) if fp.exists() else {}
         L = L or {}
         L.setdefault("schema", "claim-ledger/v1")
@@ -279,12 +279,22 @@ class Toolbox:
                 added += 1
         fp.parent.mkdir(parents=True, exist_ok=True)
         fp.write_text(yaml.safe_dump(L, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
-        self.log("file", f"ledger {section}: +{added} new, {replaced} replaced")
+        self.log("debug", f"ledger {section}: +{added} new, {replaced} replaced")
         return f"{section}: {added} added, {replaced} replaced.\n" + validate(fp)
 
     def t_finish(self, summary):
         self.finished = summary or "done"
         return "ok"
+
+
+def _drop_empty(x):
+    """Small models fill optional fields with null or "" (qualifier: null, author_question: ""), which the schema
+    rejects although leaving the field out is fine. Drop such fields so a good item is not thrown away for it."""
+    if isinstance(x, dict):
+        return {k: _drop_empty(v) for k, v in x.items() if v is not None and not (isinstance(v, str) and not v.strip())}
+    if isinstance(x, list):
+        return [_drop_empty(v) for v in x if v is not None]
+    return x
 
 
 def _unbool(x):

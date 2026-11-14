@@ -12,12 +12,13 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
 import yaml
 from fastapi import FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sse_starlette.sse import EventSourceResponse
 
@@ -67,7 +68,12 @@ def _project(pid: str) -> P.Project:
 
 @app.get("/")
 def index():
-    return FileResponse(STATIC / "index.html")
+    # stamp the script and stylesheet with their modification time, so a browser never runs a stale copy
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    for name in ("app.js", "app.css"):
+        v = int((STATIC / name).stat().st_mtime)
+        html = html.replace(f"/static/{name}", f"/static/{name}?v={v}")
+    return Response(html, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/config")
@@ -210,6 +216,24 @@ def ledger(pid: str, which: str = "ledger.yaml"):
         return yaml.safe_load(f.read_text(encoding="utf-8"))
     except yaml.YAMLError as e:
         raise HTTPException(500, f"ledger does not parse: {e}")
+
+
+@app.get("/api/projects/{pid}/stats")
+def stats(pid: str):
+    """Input size, output sizes, tokens spent per stage and model, and how much smaller the kit is."""
+    return P.run_stats(_project(pid))
+
+
+@app.get("/api/projects/{pid}/kit.zip")
+def kit(pid: str):
+    p = _project(pid)
+    if not (p.k / "ledger.yaml").exists():
+        raise HTTPException(404, "no ledger yet")
+    if not (p.k / "reuse-checklist.md").exists():
+        P.write_kit(p)
+    name = re.sub(r"[^A-Za-z0-9_-]+", "-", p.state().get("name") or pid).strip("-")[:60] or pid
+    return Response(P.kit_zip(p), media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}-transfer-kit.zip"'})
 
 
 @app.put("/api/projects/{pid}/questions")

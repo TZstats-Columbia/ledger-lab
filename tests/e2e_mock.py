@@ -57,6 +57,20 @@ st = wait("build")
 h = st["health"]
 print("health:", {k: h[k] for k in ("claims", "assumptions", "by_status", "checks", "checks_passed", "challenges",
                                     "author_questions", "valid", "evidence_problems")}, "lean:", st.get("lean"))
+stats = requests.get(f"{APP}/api/projects/{pid}/stats").json()
+print("stats:", {"input": stats["input"]["tokens"], "outputs": stats["output_tokens"], "compression": stats["compression"],
+                 "build_tokens": stats["spent"]["build_tokens"]})
+kz = zipfile.ZipFile(io.BytesIO(requests.get(f"{APP}/api/projects/{pid}/kit.zip").content))
+print("kit.zip:", sorted(kz.namelist())[:12])
+card = requests.get(f"{APP}/api/projects/{pid}/file", params={"path": "output/knowledge/transfer-card.md"}).text
+assert "## Mechanism" in card and "## Go / no-go gate" in card, card[:400]
+evs = [json.loads(x) for x in requests.get(f"{APP}/api/projects/{pid}/file", params={"path": "events.jsonl"}).text.splitlines()]
+kinds = {}
+for e in evs:
+    kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
+print("event kinds:", kinds)
+print("phases:", sorted({e["data"]["phase"] for e in evs if e["kind"] == "step"}))
+print("results:", [e["msg"][:90] for e in evs if e["kind"] == "result"])
 requests.post(f"{APP}/api/projects/{pid}/run", headers=H, json={"stages": ["questions", "answer", "grade"],
               "model": "openai/gpt-oss-120b", "options": {"lean": True, "n_questions": 10}}).raise_for_status()
 time.sleep(1)
@@ -73,8 +87,6 @@ rep = json.loads(requests.get(f"{APP}/api/projects/{pid}/file", params={"path": 
 print("report:", rep["headline"], "|", rep["verdict"])
 for f in rep["findings"]:
     print("  -", f[:140])
-t = requests.post(f"{APP}/api/projects/{pid}/transfer", headers=H, json={"scenario": "My problem."}).json()
-print("transfer framing:", str(t)[:120])
 q = requests.get(f"{APP}/api/quota").json()
 print("quota:", {m: (v["used_today"], v["daily_budget"], v["rpd_left"], v["tpm_left"]) for m, v in q["models"].items()})
 print("cost:", st["usage"].get("_total"))

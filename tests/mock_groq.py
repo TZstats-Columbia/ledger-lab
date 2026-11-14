@@ -3,7 +3,9 @@
 Free-plan behaviour: x-ratelimit headers say 8K tokens/minute, any request estimated over 8K tokens gets HTTP 413
 (so lean mode must stay under), and the very first chat call gets a 429 so the router has to switch models.
 """
+import asyncio
 import json
+import os
 import re
 import sys
 import uuid
@@ -32,6 +34,8 @@ def call(name, **args):
 
 def reply(model, content="", calls=None):
     msg = {"role": "assistant", "content": content}
+    if "gpt-oss" in model:
+        msg["reasoning"] = "Mock reasoning: I look at what this part states and keep only items it supports."
     if calls:
         msg["tool_calls"] = calls
     return JSONResponse({"choices": [{"message": msg, "finish_reason": "tool_calls" if calls else "stop"}],
@@ -100,6 +104,7 @@ def get_stats():
 async def chat(req: Request):
     b = await req.json()
     model = b["model"]
+    await asyncio.sleep(float(os.environ.get("MOCK_DELAY", "0")))      # MOCK_DELAY=1.5 to watch a run live
     est = int((sum(len(m.get("content") or "") + len(json.dumps(m.get("tool_calls") or "")) for m in b["messages"])
                + len(json.dumps(b.get("tools") or ""))) / 3.3)
     stats["calls"] += 1
@@ -175,6 +180,14 @@ async def chat(req: Request):
             "author_questions": [{"id": "Q-SCOPE", "question": "Is the claim meant only for small means?", "blocks": [tgt],
                                   "why_not_resolvable": "intended scope is the authors' call", "answer_format": "yes/no",
                                   "default_if_unanswered": "read it narrowly", "priority": "high"}]}))
+    if not tools and user.startswith("Write the TRANSFER CARD"):              # transfer card pass
+        ids = re.findall(r"^((?:C|A)-[\w-]+) \[", user, re.M)[:2] or ["C-X"]
+        tag = " [" + ", ".join(ids) + "]"
+        return reply(model, json.dumps({
+            "mechanism": "Shrink the mean toward zero to trade bias for variance." + tag,
+            "inputs_contract": ["Independent observations" + tag], "invariants_to_preserve": ["Keep k in (0, 1)" + tag],
+            "validity_gate": ["Check observations are independent" + tag], "expected_gain": "Lower error; ASSERTED" + tag,
+            "known_failure_regimes": ["Large true mean" + tag], "diagnostics": ["Compare error with and without" + tag]}))
     if not tools and "Pick exactly" in user:                                  # lean question pass, selection
         n = int(re.search(r"Pick exactly (\d+)", user).group(1))
         return reply(model, json.dumps(re.findall(r"^(c\d+) ", user, re.M)[:n]))
