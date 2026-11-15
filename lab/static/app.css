@@ -303,3 +303,4 @@ a.btn.ghost { background: transparent; font-weight: 500; }
   .stagebar { position: sticky; top: 58px; z-index: 4; background: var(--bg); padding: 6px 0 8px; margin-top: -6px; }
 }
 .stagebanner.s-error { border-left-color: var(--danger); } .stagebanner.s-error .sb-step { color: var(--danger); }
+[hidden] { display: none !important; }
