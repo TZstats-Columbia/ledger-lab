@@ -91,7 +91,7 @@ def est_tokens(messages, tools=None, model: str | None = None) -> int:
 def learn_estimate(model: str, messages, tools, prompt_tokens: int):
     raw = _raw_est(messages, tools)
     if raw > 500 and prompt_tokens:
-        ratio = min(2.0, max(1.0, prompt_tokens / raw))       # never below 1: overbooking is safe, underbooking is a 429
+        ratio = min(2.0, max(0.85, prompt_tokens / raw))      # measured 0.72 on all three models; 0.85 keeps a margin
         _EST[model] = round(0.7 * _EST.get(model, 1.0) + 0.3 * ratio, 3)
         with _QLOCK:
             q = load_quota()
@@ -321,15 +321,17 @@ class Router:
         """((key, model, lane, need), 0) if a lane can take the request now, else (None, seconds until one can).
         `raw` is the unscaled prompt estimate; each model's need is raw x its learned scale + the completion cap.
         Models whose replies were capped below `min_out` (qwen's output limit) are used only if nothing else is."""
-        if min_out and any(_OUT_CAP.get(m, 1 << 30) >= min_out for m in self.models) and \
-                any(_OUT_CAP.get(m, 1 << 30) < min_out for m in self.models):
-            keep = [ln for ln in self.lanes if _OUT_CAP.get(ln[1], 1 << 30) >= min_out]
+        # A model whose replies Groq capped (qwen's output-per-minute limit) is used only when the cap still fits
+        # the reply this model usually gives, or when every other lane would wait more than 20 s anyway.
+        fits = {m: _OUT_CAP.get(m, 1 << 30) >= min(min_out or cap, book_out(m, cap)) for m in self.models}
+        if min_out and any(fits.values()) and not all(fits.values()):
+            keep = [ln for ln in self.lanes if fits[ln[1]]]
             full, self.lanes = self.lanes, keep
             try:
                 got = self.pick(raw, cap)
             finally:
                 self.lanes = full
-            if got[0] is not None or got[1] < 60:
+            if got[0] is not None or got[1] < 20:
                 return got
         q = load_quota()
         now, waits, ready = time.time(), [], []
