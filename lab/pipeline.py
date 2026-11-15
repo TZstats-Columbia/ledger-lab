@@ -484,8 +484,9 @@ class Runner(threading.Thread):
         cap = capacity_today(self.key, self.client.router.models)
         line = (f"plan: about {est['total'] // 1000}K tokens for " + ", ".join(
             f"{STAGE_TITLES[s].lower()} {v // 1000}K" for s, v in est["stages"].items() if v)
-                + f". Today's free budget left: {cap['left'] // 1000}K across {cap['keys']} key(s) x "
-                  f"{len(self.client.router.models)} models.")
+                + f". Today's free budget left: about {cap['left'] // 1000}K across {cap['keys']} key(s) x "
+                  f"{len(self.client.router.models)} models, as far as this app can count (use of the same key "
+                  "elsewhere is not included).")
         self.log("info", line)
         if est["total"] > cap["left"]:
             self.log("warn", "This run needs more than today's free budget. It will pause when the budget runs out "
@@ -772,6 +773,12 @@ class Runner(threading.Thread):
                     text = (m.get("content") or "").strip()
                     got = _json_obj(text)
                     # a repair turn is always base + the last reply (cut) + the feedback, so it never grows
+                    if not got and m.get("_finish") == "length":
+                        note = "the reply was cut off by the model's reply limit"
+                        msgs = base + [{"role": "user", "content": "Your reply was cut off. Return at most 2 assumptions "
+                                                                   "and 3 claims, the most important ones, with short "
+                                                                   "quotes. JSON only."}]
+                        continue
                     if not got:
                         note = "the reply was not a JSON object"
                         msgs = base + [{"role": "assistant", "content": text[:1500]},
@@ -895,6 +902,10 @@ class Runner(threading.Thread):
             got = _json_obj(text)
             if got:
                 return got
+            if m.get("_finish") == "length":
+                msgs = base + [{"role": "user", "content": "Your reply was cut off. Return fewer and shorter items, "
+                                                           "the most important ones. JSON only."}]
+                continue
             msgs = base + [{"role": "assistant", "content": text[:1200]},
                            {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
         return {}
@@ -1331,9 +1342,19 @@ class Runner(threading.Thread):
                "items per list. Prefer established items (PROVEN, SHOWN, MEASURED, CODE_FACT); when a line rests on "
                "an ASSERTED or CONTESTED item, say so in the line.\n\n# Claims\n" + cl + "\n\n# Assumptions\n"
                + asm + ("\n\n# Settled challenges\n" + chs if chs else ""))
-        got = self._json_call([{"role": "user", "content": ask}], "render", max_tokens=2500)
         keys = ["mechanism", "inputs_contract", "invariants_to_preserve", "validity_gate", "expected_gain",
                 "known_failure_regimes", "diagnostics"]
+        got = self._json_call([{"role": "user", "content": ask}], "render", max_tokens=2500)
+        if sum(1 for k in keys if got.get(k)) < 4:
+            # a short-reply model (qwen under its output cap) cannot return the whole card at once: ask in pieces
+            self.log("info", "transfer card: writing it in three pieces (short replies only)")
+            got = {}
+            for piece in (["mechanism", "inputs_contract"], ["invariants_to_preserve", "validity_gate"],
+                          ["expected_gain", "known_failure_regimes", "diagnostics"]):
+                part = self._json_call([{"role": "user", "content": ask + "\n\nFor THIS reply return only the keys "
+                                         + ", ".join(piece) + " (3-4 items per list). JSON only."}], "render",
+                                       max_tokens=900)
+                got.update({k: v for k, v in part.items() if k in piece})
         card = {}
         for k in keys:
             v = got.get(k)

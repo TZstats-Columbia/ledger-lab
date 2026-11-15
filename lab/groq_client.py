@@ -650,6 +650,7 @@ class Groq:
         record_usage(lane, u.get("total_tokens", u.get("prompt_tokens", 0) + u.get("completion_tokens", 0)))
         msg = data["choices"][0]["message"]
         msg["_model"] = model
+        msg["_finish"] = data["choices"][0].get("finish_reason")     # "length" = cut off by the completion cap
         return msg
 
 
