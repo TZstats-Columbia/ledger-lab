@@ -82,7 +82,7 @@ Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss
 
 The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
 
-Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 230K tokens and 13 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 175K tokens and 10 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 

@@ -1,3 +1,2 @@
-{"check": "check_ols_mse", "claims": ["C-EST-OLS_MSE"], "pass": false, "result": {"emp": 0.4454109351289619, "theory": 0.02334695030224579}}
-{"check": "check_mm_mse", "claims": ["C-EST-MM_MSE"], "pass": false, "result": {"emp": 0.40717308425017124, "theory": 0.5148736386984096}}
-{"check": "check_hybrid_dominance", "claims": [], "pass": false, "result": {"error": "TypeError: hybrid_optimal_omega_star() missing 2 required positional arguments: 'beta' and 'sigma_eps'"}}
+{"check": "check_ols_mse", "claims": ["C-TAR-ols_mse"], "pass": false, "result": {"mse_emp": 0.0035558630097547324, "mse_theo": 0.01875}}
+{"check": "check_hybrid_omega", "claims": ["C-TAR-hybrid_asymptotic_normality"], "pass": true, "result": {"omega": 513.9835643091436}}
