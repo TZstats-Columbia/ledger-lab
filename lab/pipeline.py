@@ -31,8 +31,8 @@ import requests
 import yaml
 
 from agent import run_agent
-from groq_client import (FREE_TPD, PRICES, Cancelled, Groq, GroqError, ModelOut, QuotaPaused, Router, Usage,
-                         check_key, lane_name, load_quota, split_keys)
+from groq_client import (FREE_TPD, PRICES, Cancelled, Groq, GroqError, ModelOut, QuotaPaused, RequestTooLarge, Router,
+                         Usage, check_key, lane_name, load_quota, split_keys)
 from tools import FRAMEWORK, ROOT, SKILL_DIR, Toolbox, _fn, validate
 
 WEB = Path(__file__).resolve().parent
@@ -525,6 +525,8 @@ class Runner(threading.Thread):
     def _changes(self, before: dict) -> list[dict]:
         """What a step added or changed in the ledger, briefly, for the activity feed."""
         out = []
+        if not isinstance(before, dict):
+            before = {}
         for (sec, iid), x in self._items().items():
             old = before.get((sec, iid))
             if old is None:
@@ -542,6 +544,22 @@ class Runner(threading.Thread):
 
     def _save_usage(self):
         self.p.update(usage=self.usage.snapshot())
+
+    def _ledger_text(self) -> str | None:
+        f = self.p.k / "ledger.yaml"
+        return f.read_text(encoding="utf-8") if f.exists() else None
+
+    def _unit_crash(self, label: str, e: Exception, snap: str | None):
+        """An internal error inside one part, group or check: record it, put the ledger back as it was before the
+        unit started, and let the run go on with the next unit."""
+        import traceback
+        (self.p.root / "logs").mkdir(exist_ok=True)
+        with open(self.p.root / "logs" / "crash.txt", "a", encoding="utf-8") as fh:
+            fh.write(f"\n=== {now()} {label}\n{traceback.format_exc()}")
+        if snap is not None:
+            (self.p.k / "ledger.yaml").write_text(snap, encoding="utf-8")
+        self.log("warn", f"{label}: skipped after an internal error ({type(e).__name__}: {str(e)[:120]}); "
+                         "the run goes on (details in logs/crash.txt)")
 
     def _resume(self, stage):
         return self.lean and self.p.state()["stages"].get(stage, {}).get("was_paused", False)
@@ -721,81 +739,90 @@ class Runner(threading.Thread):
         for i, (a, b) in enumerate(parts):
             if i in prog["done"]:
                 continue
-            L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-            ids = {k: [x.get("id") for x in L.get(k) or []] for k in ("assumptions", "claims")}
-            have = "; ".join(f"{k}: {', '.join(v[-60:]) or 'none'}" for k, v in ids.items())
-            ask = (f"Part {i + 1} of {len(parts)} of the paper (chars {a}-{b}). Ids already in the ledger: {have}.\n\n"
-                   "Reply with ONLY a JSON object with two keys, \"assumptions\" and \"claims\", each a list of the NEW "
-                   "items this part states (0-6 of each; skip anything already listed, and skip references, "
-                   "acknowledgements and boilerplate). Every item needs its required fields; source is "
-                   "[{\"loc\": <section, page, equation or table>, \"quote\": <at most 20 words copied exactly>}]. "
-                   "A claim that rests on an assumption lists it in depends_on (only ids that exist or that you add "
-                   "here). transfer.portable is the string \"yes\", \"no\" or \"conjectured\". Status from what THIS "
-                   "text shows: a theorem with a proof here is PROVEN, a statement with no support is ASSERTED, the "
-                   "paper's own experiment is SHOWN. No MEASURED, DERIVED or CODE_FACT yet.\n\n"
-                   f"--- paper chars {a}-{b} ---\n{paper[a:b]}")
-            base = [{"role": "system", "content": card}, {"role": "user", "content": ask}]
-            msgs = base
-            backup = f.read_text(encoding="utf-8")
-            note, got = "", {}
-            before = self._items()
-            for attempt in range(3):
-                try:
-                    m = self.client.chat(msgs, label="extract", max_tokens=2500, effort="low", json_mode=True)
-                except (Cancelled, QuotaPaused):
-                    raise
-                except GroqError as e:                       # e.g. a repair turn that grew too large: skip the part
-                    note = f"Groq refused the request ({str(e)[:120]})"
-                    break
-                self.think(m, f"paper part {i + 1}")
-                text = (m.get("content") or "").strip()
-                got = _json_obj(text)
-                # a repair turn is always base + the last reply (cut) + the feedback, so it never grows
-                if not got:
-                    note = "the reply was not a JSON object"
+            _snap = self._ledger_text()
+            try:
+                L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                ids = {k: [x.get("id") for x in L.get(k) or []] for k in ("assumptions", "claims")}
+                have = "; ".join(f"{k}: {', '.join(v[-60:]) or 'none'}" for k, v in ids.items())
+                ask = (f"Part {i + 1} of {len(parts)} of the paper (chars {a}-{b}). Ids already in the ledger: {have}.\n\n"
+                       "Reply with ONLY a JSON object with two keys, \"assumptions\" and \"claims\", each a list of the NEW "
+                       "items this part states (0-6 of each; skip anything already listed, and skip references, "
+                       "acknowledgements and boilerplate). Every item needs its required fields; source is "
+                       "[{\"loc\": <section, page, equation or table>, \"quote\": <at most 20 words copied exactly>}]. "
+                       "A claim that rests on an assumption lists it in depends_on (only ids that exist or that you add "
+                       "here). transfer.portable is the string \"yes\", \"no\" or \"conjectured\". Status from what THIS "
+                       "text shows: a theorem with a proof here is PROVEN, a statement with no support is ASSERTED, the "
+                       "paper's own experiment is SHOWN. No MEASURED, DERIVED or CODE_FACT yet.\n\n"
+                       f"--- paper chars {a}-{b} ---\n{paper[a:b]}")
+                base = [{"role": "system", "content": card}, {"role": "user", "content": ask}]
+                msgs = base
+                backup = f.read_text(encoding="utf-8")
+                note, got = "", {}
+                box.default_loc = f"paper, characters {a}-{b}"
+                before = self._items()
+                for attempt in range(3):
+                    try:
+                        m = self.client.chat(msgs, label="extract", max_tokens=2500, effort="low", json_mode=True)
+                    except (Cancelled, QuotaPaused):
+                        raise
+                    except GroqError as e:                       # e.g. a repair turn that grew too large: skip the part
+                        note = f"Groq refused the request ({str(e)[:120]})"
+                        break
+                    self.think(m, f"paper part {i + 1}")
+                    text = (m.get("content") or "").strip()
+                    got = _json_obj(text)
+                    # a repair turn is always base + the last reply (cut) + the feedback, so it never grows
+                    if not got:
+                        note = "the reply was not a JSON object"
+                        msgs = base + [{"role": "assistant", "content": text[:1500]},
+                                       {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
+                        continue
+                    for sec in ("assumptions", "claims"):
+                        items = [x for x in (got.get(sec) or []) if isinstance(x, dict) and x.get("id")]
+                        if items:
+                            box.call("ledger_upsert", {"section": sec, "items_yaml": yaml.safe_dump(items)})
+                    v = validate(f)
+                    if v.startswith("VALID"):
+                        note = ""
+                        break
+                    note = "validator: " + v[:600]
+                    f.write_text(backup, encoding="utf-8")       # roll back, then ask for a repair
                     msgs = base + [{"role": "assistant", "content": text[:1500]},
-                                   {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
-                    continue
-                for sec in ("assumptions", "claims"):
-                    items = [x for x in (got.get(sec) or []) if isinstance(x, dict) and x.get("id")]
-                    if items:
-                        box.call("ledger_upsert", {"section": sec, "items_yaml": yaml.safe_dump(items)})
-                v = validate(f)
-                if v.startswith("VALID"):
-                    note = ""
-                    break
-                note = "validator: " + v[:600]
-                f.write_text(backup, encoding="utf-8")       # roll back, then ask for a repair
-                msgs = base + [{"role": "assistant", "content": text[:1500]},
-                               {"role": "user", "content": f"The validator rejected these items:\n{v[:900]}\n\n"
-                                                           "Return the corrected JSON object for the same items, JSON only."}]
-            if note and got:
-                # keep every item that validates on its own; drop only the broken ones
-                kept = 0
-                for sec in ("assumptions", "claims"):
-                    for it in [x for x in (got.get(sec) or []) if isinstance(x, dict) and x.get("id")]:
-                        before = f.read_text(encoding="utf-8")
-                        box.call("ledger_upsert", {"section": sec, "items_yaml": yaml.safe_dump([it])})
-                        if validate(f).startswith("VALID"):
-                            kept += 1
-                        else:
-                            f.write_text(before, encoding="utf-8")
-                self.log("warn", f"paper part {i + 1}/{len(parts)}: kept {kept} items that validate, dropped the rest "
-                                 f"({note[:160]})")
-            elif note:
-                f.write_text(backup, encoding="utf-8")
-                self.log("warn", f"paper part {i + 1}/{len(parts)} skipped: {note[:200]}")
-            prog["done"].append(i)
-            prog_f.write_text(json.dumps(prog))
-            L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-            ch = self._changes(before)
-            na, nc = len(L.get("assumptions") or []), len(L.get("claims") or [])
-            n_a, n_c = sum(1 for x in ch if x["sec"] == "assumption"), sum(1 for x in ch if x["sec"] == "claim")
-            self.step("extract", "paper", f"paper part {i + 1}/{len(parts)} read: "
-                      + (f"{_n(n_a, 'assumption')} and {_n(n_c, 'claim')} added" if ch else "nothing new")
-                      + f" (ledger: {na} assumptions, {nc} claims)", i + 1, len(parts), ch,
-                      claims=nc, assumptions=na, where=f"characters {a:,}-{b:,}")
-            self._save_usage()
+                                   {"role": "user", "content": f"The validator rejected these items:\n{v[:900]}\n\n"
+                                                               "Return the corrected JSON object for the same items, JSON only."}]
+                if note and got:
+                    # keep every item that validates on its own; drop only the broken ones
+                    kept = 0
+                    for sec in ("assumptions", "claims"):
+                        for it in [x for x in (got.get(sec) or []) if isinstance(x, dict) and x.get("id")]:
+                            snap = f.read_text(encoding="utf-8")
+                            box.call("ledger_upsert", {"section": sec, "items_yaml": yaml.safe_dump([it])})
+                            if validate(f).startswith("VALID"):
+                                kept += 1
+                            else:
+                                f.write_text(snap, encoding="utf-8")
+                    self.log("warn", f"paper part {i + 1}/{len(parts)}: kept {kept} items that validate, dropped the rest "
+                                     f"({note[:160]})")
+                elif note:
+                    f.write_text(backup, encoding="utf-8")
+                    self.log("warn", f"paper part {i + 1}/{len(parts)} skipped: {note[:200]}")
+                prog["done"].append(i)
+                prog_f.write_text(json.dumps(prog))
+                L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
+                ch = self._changes(before)
+                na, nc = len(L.get("assumptions") or []), len(L.get("claims") or [])
+                n_a, n_c = sum(1 for x in ch if x["sec"] == "assumption"), sum(1 for x in ch if x["sec"] == "claim")
+                self.step("extract", "paper", f"paper part {i + 1}/{len(parts)} read: "
+                          + (f"{_n(n_a, 'assumption')} and {_n(n_c, 'claim')} added" if ch else "nothing new")
+                          + f" (ledger: {na} assumptions, {nc} claims)", i + 1, len(parts), ch,
+                          claims=nc, assumptions=na, where=f"characters {a:,}-{b:,}")
+                self._save_usage()
+            except (Cancelled, QuotaPaused, GroqError, RequestTooLarge):
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._unit_crash(f"paper part {i + 1}/{len(parts)}", e, _snap)
+                prog["done"].append(i)
+                prog_f.write_text(json.dumps(prog))
         L = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
         return f"{len(L.get('claims') or [])} claims and {len(L.get('assumptions') or [])} assumptions from the text"
 
@@ -967,33 +994,42 @@ class Runner(threading.Thread):
             key = f"{rel}:{a}"
             if key in prog["done"]:
                 continue
-            left = len([1 for r, aa, _, _ in parts[i:] if f"{r}:{aa}" not in prog["done"]])
-            per = max(1, min(3, round((budget - prog.get("kept", 0)) / max(1, left))))
-            if prog.get("kept", 0) >= budget:
-                per = 1                                       # over budget: only the single most important item
-            ask = (f"Code part {i + 1} of {len(parts)}: source/code/{rel} lines {a}-{b}. The ledger's claims so far:\n"
-                   f"{self._claims_index(2600)}\n\nReply with ONLY a JSON object {{\"claims\": [...]}} holding 0-{per} NEW "
-                   "claims about what this code really does that a user of the method needs (defaults, formulas, "
-                   "parameters, data generation, what a function returns; the most important first): status CODE_FACT, kind design or computational, source [{\"loc\": "
-                   f"\"{rel}:L<a>-L<b>\", \"quote\": \"<= 20 words of the code\"}}], evidence [{{\"type\": \"code\", "
-                   f"\"ref\": \"{rel}:L<a>-L<b>\"}}]. Where the code disagrees with a paper claim above, add a claim "
-                   "with id ending -CODE that states what the code does and names the paper claim in its text. "
-                   "Skip trivial plumbing (imports, argument parsing, plotting style).\n\n"
-                   f"--- source/code/{rel} ---\n{text}")
-            before = self._items()
-            got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}], "extract")
-            got["claims"] = (got.get("claims") or [])[:per]
-            n_kept = self._merge(box, got, ("claims",), "code pass")
-            kept += n_kept
-            prog["kept"] = prog.get("kept", 0) + n_kept
-            prog["done"].append(key)
-            prog_f.write_text(json.dumps(prog))
-            ch = self._changes(before)
-            nc = len((yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}).get("claims") or [])
-            self.step("extract", "code", f"code part {i + 1}/{len(parts)} ({rel} L{a}-L{b}) read: "
-                      + (f"{_n(len(ch), 'code fact')} added" if ch else "nothing new"), i + 1, len(parts), ch,
-                      claims=nc, where=f"{rel} lines {a}-{b}")
-            self._save_usage()
+            _snap = self._ledger_text()
+            try:
+                left = len([1 for r, aa, _, _ in parts[i:] if f"{r}:{aa}" not in prog["done"]])
+                per = max(1, min(3, round((budget - prog.get("kept", 0)) / max(1, left))))
+                if prog.get("kept", 0) >= budget:
+                    per = 1                                       # over budget: only the single most important item
+                ask = (f"Code part {i + 1} of {len(parts)}: source/code/{rel} lines {a}-{b}. The ledger's claims so far:\n"
+                       f"{self._claims_index(2600)}\n\nReply with ONLY a JSON object {{\"claims\": [...]}} holding 0-{per} NEW "
+                       "claims about what this code really does that a user of the method needs (defaults, formulas, "
+                       "parameters, data generation, what a function returns; the most important first): status CODE_FACT, kind design or computational, source [{\"loc\": "
+                       f"\"{rel}:L<a>-L<b>\", \"quote\": \"<= 20 words of the code\"}}], evidence [{{\"type\": \"code\", "
+                       f"\"ref\": \"{rel}:L<a>-L<b>\"}}]. Where the code disagrees with a paper claim above, add a claim "
+                       "with id ending -CODE that states what the code does and names the paper claim in its text. "
+                       "Skip trivial plumbing (imports, argument parsing, plotting style).\n\n"
+                       f"--- source/code/{rel} ---\n{text}")
+                before = self._items()
+                box.default_loc = f"{rel}:L{a}-L{b}"
+                got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}], "extract")
+                got["claims"] = (got.get("claims") or [])[:per]
+                n_kept = self._merge(box, got, ("claims",), "code pass")
+                kept += n_kept
+                prog["kept"] = prog.get("kept", 0) + n_kept
+                prog["done"].append(key)
+                prog_f.write_text(json.dumps(prog))
+                ch = self._changes(before)
+                nc = len((yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}).get("claims") or [])
+                self.step("extract", "code", f"code part {i + 1}/{len(parts)} ({rel} L{a}-L{b}) read: "
+                          + (f"{_n(len(ch), 'code fact')} added" if ch else "nothing new"), i + 1, len(parts), ch,
+                          claims=nc, where=f"{rel} lines {a}-{b}")
+                self._save_usage()
+            except (Cancelled, QuotaPaused, GroqError, RequestTooLarge):
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._unit_crash(f"code part {i + 1}/{len(parts)}", e, _snap)
+                prog["done"].append(f"{rel}:{a}")
+                prog_f.write_text(json.dumps(prog))
         return f"{kept} code claims from {len(files)} files"
 
     def _lean_checks(self, box) -> str:
@@ -1150,40 +1186,48 @@ class Runner(threading.Thread):
         for gi, grp in enumerate(groups):
             if gi in prog["done"]:
                 continue
-            ids = [c.get("id") for c in grp]
-            ask = (f"Claims group {gi + 1} of {len(groups)}. Attack each claim below. Reply with ONLY a JSON object: "
-                   '{"new_challenges": [{"id": "XA-<FAMILY>-<name>", "target": "<claim id>", "attack": "<one of: '
-                   + ", ".join(attacks) + '>", "argument": "concrete, from the text below", "evidence": [{"type": '
-                   '"proof|figure|table|code|check", "ref": "...", "note": "..."}]}], "missed_items": [{"kind": '
-                   '"claim|assumption", "text": "...", "source": "...", "proposed_status": "..."}], "verified_ok": '
-                   '["<ids you attacked and could not break>"]}. At most 2 challenges, your strongest; no challenge '
-                   f"without a concrete argument.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
-                   + yaml.safe_dump(grp, sort_keys=False, allow_unicode=True, width=110)[:4200]
-                   + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 700)[:4200])
-            got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
-                                  label="challenge")
-            seen = {c["id"] for c in prog["new_challenges"]}
-            n_before = len(prog["new_challenges"])
-            for c in (got.get("new_challenges") or [])[:2]:
-                if isinstance(c, dict) and c.get("target") in ids and c.get("attack") in attacks and c.get("argument"):
-                    cid = str(c.get("id") or "")
-                    if not cid.startswith("XA-") or cid in seen:
-                        cid = f"XA-{str(c['target']).replace('C-', '', 1)}-{len(seen) + 1}"
-                    c["id"] = cid
-                    seen.add(cid)
-                    prog["new_challenges"].append(c)
-            prog["missed_items"] += [m for m in got.get("missed_items") or [] if isinstance(m, dict)][:3]
-            prog["verified_ok"] += [v for v in got.get("verified_ok") or [] if v in ids]
-            prog["done"].append(gi)
-            prog_f.write_text(json.dumps(prog, indent=2, ensure_ascii=False), encoding="utf-8")
-            new = prog["new_challenges"][n_before:]
-            self.step("challenge", "attack", f"group {gi + 1}/{len(groups)} attacked: "
-                      + (f"{len(new)} challenge{'s' if len(new) != 1 else ''} raised" if new else "nothing broke")
-                      + f" ({len(prog['new_challenges'])} so far)", gi + 1, len(groups),
-                      [{"sec": "challenge", "id": c["id"], "status": c.get("attack"), "change": "new",
-                        "target": c.get("target"), "text": str(c.get("argument"))[:180]} for c in new],
-                      challenges=len(prog["new_challenges"]), verified=len(prog["verified_ok"]))
-            self._save_usage()
+            _snap = self._ledger_text()
+            try:
+                ids = [c.get("id") for c in grp]
+                ask = (f"Claims group {gi + 1} of {len(groups)}. Attack each claim below. Reply with ONLY a JSON object: "
+                       '{"new_challenges": [{"id": "XA-<FAMILY>-<name>", "target": "<claim id>", "attack": "<one of: '
+                       + ", ".join(attacks) + '>", "argument": "concrete, from the text below", "evidence": [{"type": '
+                       '"proof|figure|table|code|check", "ref": "...", "note": "..."}]}], "missed_items": [{"kind": '
+                       '"claim|assumption", "text": "...", "source": "...", "proposed_status": "..."}], "verified_ok": '
+                       '["<ids you attacked and could not break>"]}. At most 2 challenges, your strongest; no challenge '
+                       f"without a concrete argument.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
+                       + yaml.safe_dump(grp, sort_keys=False, allow_unicode=True, width=110)[:4200]
+                       + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 700)[:4200])
+                got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
+                                      label="challenge")
+                seen = {c["id"] for c in prog["new_challenges"]}
+                n_before = len(prog["new_challenges"])
+                for c in (got.get("new_challenges") or [])[:2]:
+                    if isinstance(c, dict) and c.get("target") in ids and c.get("attack") in attacks and c.get("argument"):
+                        cid = str(c.get("id") or "")
+                        if not cid.startswith("XA-") or cid in seen:
+                            cid = f"XA-{str(c['target']).replace('C-', '', 1)}-{len(seen) + 1}"
+                        c["id"] = cid
+                        seen.add(cid)
+                        prog["new_challenges"].append(c)
+                prog["missed_items"] += [m for m in got.get("missed_items") or [] if isinstance(m, dict)][:3]
+                prog["verified_ok"] += [v for v in got.get("verified_ok") or [] if v in ids]
+                prog["done"].append(gi)
+                prog_f.write_text(json.dumps(prog, indent=2, ensure_ascii=False), encoding="utf-8")
+                new = prog["new_challenges"][n_before:]
+                self.step("challenge", "attack", f"group {gi + 1}/{len(groups)} attacked: "
+                          + (f"{len(new)} challenge{'s' if len(new) != 1 else ''} raised" if new else "nothing broke")
+                          + f" ({len(prog['new_challenges'])} so far)", gi + 1, len(groups),
+                          [{"sec": "challenge", "id": c["id"], "status": c.get("attack"), "change": "new",
+                            "target": c.get("target"), "text": str(c.get("argument"))[:180]} for c in new],
+                          challenges=len(prog["new_challenges"]), verified=len(prog["verified_ok"]))
+                self._save_usage()
+            except (Cancelled, QuotaPaused, GroqError, RequestTooLarge):
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._unit_crash(f"group {gi + 1}/{len(groups)}", e, _snap)
+                prog["done"].append(gi)
+                prog_f.write_text(json.dumps(prog))
         out = {k: prog[k] for k in ("new_challenges", "missed_items", "verified_ok")}
         out["disputed_resolutions"], out["author_question_audit"] = [], []
         (self.p.k / "adversary-round1.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -1204,38 +1248,46 @@ class Runner(threading.Thread):
         for gi, grp in enumerate(groups):
             if gi in prog["done"]:
                 continue
-            L = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
-            byid = {c.get("id"): c for c in L.get("claims") or []}
-            targets = [byid[c["target"]] for c in grp if c.get("target") in byid]
-            ask = ("Mode: adjudicate. Settle each challenge below from the evidence. Reply with ONLY a JSON object: "
-                   '{"challenges": [<each challenge, same id/target/attack/argument, plus "raised_by": "adversary", '
-                   '"resolution": "upheld_claim|claim_narrowed|claim_downgraded|open|to_author", "resolution_note": '
-                   '"why", and "author_question": "<Q- id>" only for to_author>], "claims": [<the FULL item of every '
-                   'claim you change, same id, with the challenge id added to its "challenges" list>], '
-                   '"author_questions": [<full items for to_author cases>]}. Use to_author only when neither the '
-                   "paper, the code nor a check can settle it. A narrowed claim gets new text or a qualifier; a "
-                   "downgraded one a weaker status.\n\n# Challenges\n"
-                   + json.dumps(grp, ensure_ascii=False)[:2500]
-                   + "\n\n# Target claims\n" + yaml.safe_dump(targets, sort_keys=False, allow_unicode=True,
-                                                              width=110)[:3000]
-                   + "\n\n# Paper text around them\n" + self._snippets(targets, paper, 600)[:2500])
-            before = self._items()
-            got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
-                                  label="adjudicate")
-            known_q = {q.get("id") for q in (L.get("author_questions") or []) + [x for x in got.get("author_questions") or []
-                                                                                  if isinstance(x, dict)]}
-            got["challenges"] = _settle_fill(grp, got.get("challenges"), known_q)
-            got["claims"] = _claims_fill(byid, got.get("claims"), {c.get("id") for c in L.get("challenges") or []}
-                                         | {c["id"] for c in got["challenges"]})
-            kept += self._merge(box, got, ("author_questions", "claims", "challenges"), "adjudicate")
-            prog["done"].append(gi)
-            prog_f.write_text(json.dumps(prog))
-            ch = self._changes(before)
-            res = Counter(x["status"] for x in ch if x["sec"] == "challenge")
-            self.step("adjudicate", "settle", f"group {gi + 1}/{len(groups)} settled: "
-                      + (", ".join(f"{v} {str(k).replace('_', ' ')}" for k, v in res.items()) or "no change recorded"),
-                      gi + 1, len(groups), ch)
-            self._save_usage()
+            _snap = self._ledger_text()
+            try:
+                L = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
+                byid = {c.get("id"): c for c in L.get("claims") or []}
+                targets = [byid[c["target"]] for c in grp if c.get("target") in byid]
+                ask = ("Mode: adjudicate. Settle each challenge below from the evidence. Reply with ONLY a JSON object: "
+                       '{"challenges": [<each challenge, same id/target/attack/argument, plus "raised_by": "adversary", '
+                       '"resolution": "upheld_claim|claim_narrowed|claim_downgraded|open|to_author", "resolution_note": '
+                       '"why", and "author_question": "<Q- id>" only for to_author>], "claims": [<the FULL item of every '
+                       'claim you change, same id, with the challenge id added to its "challenges" list>], '
+                       '"author_questions": [<full items for to_author cases>]}. Use to_author only when neither the '
+                       "paper, the code nor a check can settle it. A narrowed claim gets new text or a qualifier; a "
+                       "downgraded one a weaker status.\n\n# Challenges\n"
+                       + json.dumps(grp, ensure_ascii=False)[:2500]
+                       + "\n\n# Target claims\n" + yaml.safe_dump(targets, sort_keys=False, allow_unicode=True,
+                                                                  width=110)[:3000]
+                       + "\n\n# Paper text around them\n" + self._snippets(targets, paper, 600)[:2500])
+                before = self._items()
+                got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
+                                      label="adjudicate")
+                known_q = {q.get("id") for q in (L.get("author_questions") or []) + [x for x in got.get("author_questions") or []
+                                                                                      if isinstance(x, dict)]}
+                got["challenges"] = _settle_fill(grp, got.get("challenges"), known_q)
+                got["claims"] = _claims_fill(byid, got.get("claims"), {c.get("id") for c in L.get("challenges") or []}
+                                             | {c["id"] for c in got["challenges"]})
+                kept += self._merge(box, got, ("author_questions", "claims", "challenges"), "adjudicate")
+                prog["done"].append(gi)
+                prog_f.write_text(json.dumps(prog))
+                ch = self._changes(before)
+                res = Counter(x["status"] for x in ch if x["sec"] == "challenge")
+                self.step("adjudicate", "settle", f"group {gi + 1}/{len(groups)} settled: "
+                          + (", ".join(f"{v} {str(k).replace('_', ' ')}" for k, v in res.items()) or "no change recorded"),
+                          gi + 1, len(groups), ch)
+                self._save_usage()
+            except (Cancelled, QuotaPaused, GroqError, RequestTooLarge):
+                raise
+            except Exception as e:  # noqa: BLE001
+                self._unit_crash(f"group {gi + 1}/{len(groups)}", e, _snap)
+                prog["done"].append(gi)
+                prog_f.write_text(json.dumps(prog))
         missed = d.get("missed_items") or []
         if missed and not prog["missed"]:
             L = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}

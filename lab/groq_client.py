@@ -57,6 +57,24 @@ class QuotaPaused(GroqError):
 
 
 _EST: dict[str, float] = {}    # per model: Groq's real prompt tokens / our estimate (tokenisers differ; code runs dense)
+_OUT: dict[str, float] = {}    # per model: a running average of completion tokens, for booking the minute window
+# Measured 14 Nov 2026 on all three free models: Groq's minute limit charges prompt + actual completion tokens, and it
+# does not refuse a request whose completion cap exceeds what is left. So the router books the expected reply, not the
+# cap; booking the cap cost 15-25 s of waiting on every call.
+
+
+def book_out(model: str, cap: int) -> int:
+    return int(min(cap, max(300, 1.5 * _OUT.get(model, 900))))
+
+
+def learn_out(model: str, completion_tokens: int):
+    if not completion_tokens:
+        return
+    _OUT[model] = round(0.7 * _OUT.get(model, float(completion_tokens)) + 0.3 * completion_tokens)
+    with _QLOCK:
+        q = load_quota()
+        q["out"] = {**q.get("out", {}), model: _OUT[model]}
+        save_quota(q)
 
 
 def _raw_est(messages, tools=None) -> int:
@@ -143,7 +161,7 @@ def load_quota() -> dict:
         q = {}
     today = dt.date.today().isoformat()
     if q.get("date") != today:
-        q = {"date": today, "headers": q.get("headers", {}), "est": q.get("est", {}),
+        q = {"date": today, "headers": q.get("headers", {}), "est": q.get("est", {}), "out": q.get("out", {}),
              "blocked": {k: v for k, v in q.get("blocked", {}).items() if v > time.time()}}
     for f in ("tokens", "requests", "lanes", "headers", "blocked"):
         q.setdefault(f, {})
@@ -271,6 +289,8 @@ class Router:
     def set_keys(self, keys: list[str]):
         if not _EST:
             _EST.update(load_quota().get("est", {}))          # learned token scales from earlier runs
+        if not _OUT:
+            _OUT.update(load_quota().get("out", {}))
         self.keys = list(keys)
         # interleave so that consecutive lanes differ in model first, then in key
         self.lanes = [(k, m, lane_name(k, m)) for m in self.models for k in self.keys]
@@ -316,7 +336,7 @@ class Router:
         why: dict[str, str] = {}
         with _LLOCK:
             for key, m, n in self.lanes:
-                need = int(raw * _EST.get(m, 1.0)) + cap
+                need = int(raw * _EST.get(m, 1.0)) + book_out(m, cap)
                 st = _lane_state(n)
                 tpm = self._tpm(st)
                 if need > tpm * 0.95:
@@ -623,6 +643,7 @@ class Groq:
         data = r.json()
         u = data.get("usage", {})
         learn_estimate(model, clean, tools, u.get("prompt_tokens", 0))
+        learn_out(model, u.get("completion_tokens", 0))
         self.usage.add(label, model, u)
         record_usage(lane, u.get("total_tokens", u.get("prompt_tokens", 0) + u.get("completion_tokens", 0)))
         msg = data["choices"][0]["message"]

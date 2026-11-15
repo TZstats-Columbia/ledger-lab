@@ -135,12 +135,16 @@ async def chat(req: Request):
         return reply(model, json.dumps(out))
     if not tools and "Reply with ONLY a JSON object with two keys" in user:   # lean paper pass, one part
         i = re.search(r"Part (\d+) of", user).group(1)
+        # the shapes small models really send (seen live 14 Nov 2026): a kind from the wrong list, status in the
+        # wrong case, evidence as a bare string or with ref "", qualifier null, an id with spaces
         return reply(model, json.dumps({
             "assumptions": [{"id": f"A-MK-P{i}", "text": f"Mock assumption from part {i}.", "origin": "explicit",
-                             "testable": "structural_check", "source": [{"loc": f"part {i}", "quote": "Observations are independent"}]}],
-            "claims": [{"id": f"C-MK-P{i}", "text": f"Mock claim from part {i}.", "kind": "interpretive",
-                        "status": "ASSERTED", "source": [{"loc": f"part {i}", "quote": "Shrinkage helps"}],
-                        "evidence": [], "depends_on": [f"A-MK-P{i}"], "transfer": {"portable": "yes", "note": ""}}]}))
+                             "testable": "from_data_only", "kind": "statistical", "status": "explicit", "probe": None,
+                             "source": [{"loc": f"part {i}", "quote": "Observations are independent"}]}],
+            "claims": [{"id": f"C-MK-P{i}", "text": f"Mock claim from part {i}.", "kind": "statistical",
+                        "status": "asserted", "source": [{"loc": f"part {i}", "quote": "Shrinkage helps"}],
+                        "evidence": [{"type": "author", "ref": "", "note": ""}, "Theorem 1"], "qualifier": None,
+                        "depends_on": [f"A-MK-P{i}", "A-NOT-THERE"], "transfer": {"portable": True, "note": None}}]}))
     if not tools and "Propose 0-3 test questions" in user:                   # lean question pass, one part
         i = int(re.search(r"Source part (\d+) of", user).group(1))
         cats = ["facts", "stated_vs_assumed", "traps", "escalation", "visitor_fit"]

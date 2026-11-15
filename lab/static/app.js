@@ -433,6 +433,15 @@ function syncFlowWithState() {
   }
   if (STATE.code_files === 0 && LIVE.nodes.code.status === "pending") setNode("code", { status: "skipped", line: "no code given" });
   paintFlow();
+  const bad = NODES.find((n) => ["error", "paused", "stopped"].includes(LIVE.nodes[n.id].status));
+  if (bad && !STATE.running) {
+    const st = LIVE.nodes[bad.id].status;
+    const title = { error: "The build stopped on an error", paused: "The build is paused", stopped: "The build was stopped" }[st];
+    const what = st === "paused" ? "Today's free budget ran out. Progress is saved; click Resume the build after the daily reset."
+      : "Progress up to here is saved. Click Resume the build to carry on from this step. " + (LIVE.nodes[bad.id].line || "");
+    announce(bad.title, title, what, "error");
+    LIVE.active = null;
+  }
 }
 
 // ------------------------------------------------------------------ counters
