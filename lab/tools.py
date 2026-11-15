@@ -7,6 +7,7 @@ templates Claude Code would.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -262,12 +263,15 @@ class Toolbox:
             items = items.get(section, [items])
         if not isinstance(items, list) or not all(isinstance(x, dict) and x.get("id") for x in items):
             raise ToolError("items_yaml must be a YAML list of mappings, each with an id")
-        items = [_drop_empty(_unbool(x)) for x in items]
         L = yaml.safe_load(fp.read_text(encoding="utf-8")) if fp.exists() else {}
         L = L or {}
         L.setdefault("schema", "claim-ledger/v1")
         for k in LEDGER_SECTIONS:
             L.setdefault(k, [])
+        known = {x.get("id") for k in LEDGER_SECTIONS for x in L[k] if isinstance(x, dict)}
+        known |= {x.get("id") for x in items if isinstance(x, dict)}
+        items = [normalize_item(section, _unbool(x), known, getattr(self, "default_loc", None)) for x in items]
+        items = [x for x in items if x]
         cur = {x["id"]: i for i, x in enumerate(L[section])}
         added = replaced = 0
         for it in items:
@@ -287,14 +291,230 @@ class Toolbox:
         return "ok"
 
 
-def _drop_empty(x):
-    """Small models fill optional fields with null or "" (qualifier: null, author_question: ""), which the schema
-    rejects although leaving the field out is fine. Drop such fields so a good item is not thrown away for it."""
-    if isinstance(x, dict):
-        return {k: _drop_empty(v) for k, v in x.items() if v is not None and not (isinstance(v, str) and not v.strip())}
-    if isinstance(x, list):
-        return [_drop_empty(v) for v in x if v is not None]
-    return x
+# ---------------------------------------------------------------------------- normalizing model output
+# Small models get the shape of a ledger item right and the details wrong: a kind from the wrong list, a status in
+# the wrong case, evidence as a bare string, `ref: ""`, `qualifier: null`, ids with spaces. Each of those used to
+# cost a repair call (more tokens, more waiting) or lose the item. Everything here is read from the schema, so
+# the allowed values stay in step with the framework.
+_SCHEMA = None
+
+
+def _schema() -> dict:
+    global _SCHEMA
+    if _SCHEMA is None:
+        _SCHEMA = json.loads((SKILL_DIR / "schema" / "ledger.schema.json").read_text(encoding="utf-8"))
+    return _SCHEMA
+
+
+def _props(section: str) -> dict:
+    return _schema()["properties"][section]["items"].get("properties", {})
+
+
+def _enum(section: str, field: str) -> list:
+    return list((_props(section).get(field) or {}).get("enum") or [])
+
+
+def _required(section: str) -> list:
+    return list(_schema()["properties"][section]["items"].get("required") or [])
+
+
+ID_RE = re.compile(r"^[A-Z]{1,3}-[A-Za-z0-9._-]+$")
+PREFIX = {"assumptions": "A", "claims": "C", "challenges": "X", "author_questions": "Q"}
+SYN = {
+    ("claims", "kind"): {"statistical": "theorem", "theoretical": "theorem", "mathematical": "theorem", "lemma": "theorem",
+                         "proposition": "theorem", "corollary": "theorem", "analytical": "theorem", "proof": "theorem",
+                         "experimental": "empirical", "simulation": "empirical", "result": "empirical", "numerical": "empirical",
+                         "methodological": "design", "method": "design", "algorithmic": "design", "algorithm": "design",
+                         "implementation": "computational", "code": "computational", "definition": "interpretive",
+                         "interpretation": "interpretive", "conceptual": "interpretive", "limitation": "scope",
+                         "practical": "recommendation", "advice": "recommendation", "guidance": "recommendation"},
+    ("claims", "status"): {"proved": "PROVEN", "theorem": "PROVEN", "demonstrated": "SHOWN", "empirical": "SHOWN",
+                           "observed": "SHOWN", "simulated": "SHOWN", "stated": "ASSERTED", "claimed": "ASSERTED",
+                           "assumed": "ASSERTED", "assumed_explicit": "ASSERTED", "assumed_implicit": "ASSERTED",
+                           "conjectured": "ASSERTED", "hypothesized": "ASSERTED", "code": "CODE_FACT",
+                           "codefact": "CODE_FACT", "verified": "MEASURED", "disputed": "CONTESTED"},
+    ("assumptions", "origin"): {"stated": "explicit", "labelled": "explicit", "labeled": "explicit", "unstated": "implicit",
+                                "needed": "implicit", "hidden": "implicit"},
+    ("assumptions", "kind"): {"experimental": "experimental-design", "experimental_design": "experimental-design",
+                              "design": "experimental-design", "statistics": "statistical", "distributional": "statistical",
+                              "probabilistic": "statistical", "theoretical": "statistical", "model": "structural",
+                              "mathematical": "structural", "regularity": "statistical", "numerical": "computational"},
+    ("assumptions", "testable"): {"from_data_only": "from_data", "data": "from_data", "empirical": "from_data",
+                                  "from_target_data": "from_target_data_only", "target_data": "from_target_data_only",
+                                  "domain": "domain_argument_only", "domain_argument": "domain_argument_only",
+                                  "argument": "domain_argument_only", "structural": "structural_check",
+                                  "structure": "structural_check", "untestable": "not_testable", "none": "not_testable",
+                                  "no": "not_testable", "not": "not_testable"},
+    ("assumptions", "status"): {"explicit": "ASSUMED_EXPLICIT", "implicit": "ASSUMED_IMPLICIT", "assumed": "ASSUMED_EXPLICIT",
+                                "asserted": "ASSUMED_EXPLICIT"},
+    ("challenges", "attack"): {"missing_evidence": "evidence_gap", "no_evidence": "evidence_gap", "unsupported": "evidence_gap",
+                               "overreach": "scope_overreach", "scope": "scope_overreach", "divergence": "paper_code_divergence",
+                               "inconsistency": "internal_inconsistency", "mismatch": "numerical_mismatch",
+                               "dependency": "unstated_dependency", "vague": "underspecified", "unclear": "underspecified"},
+    ("challenges", "resolution"): {"upheld": "upheld_claim", "downgraded": "claim_downgraded", "narrowed": "claim_narrowed",
+                                   "author": "to_author", "unresolved": "open"},
+    ("author_questions", "priority"): {"critical": "high", "important": "high", "minor": "low", "normal": "medium"},
+}
+EVIDENCE_HINTS = [(r"\.py|code|L\d", "code"), (r"check", "check"), (r"fig", "figure"), (r"tab", "table"),
+                  (r"thm|theorem|proof|lemma|prop|cor|eq|appendix|sec|derivation", "proof"), (r"author", "author")]
+
+
+def pick_enum(section: str, field: str, value, default=None):
+    allowed = _enum(section, field)
+    if not allowed:
+        return value
+    v = str(value or "").strip()
+    norm = v.lower().replace(" ", "_").replace("-", "_")
+    for a in allowed:
+        if norm == a.lower().replace("-", "_"):
+            return a
+    syn = SYN.get((section, field), {})
+    if norm in syn:
+        return syn[norm]
+    for key, target in syn.items():          # "assumed explicit (paper)" -> ASSERTED
+        if key and key in norm:
+            return target
+    return default
+
+
+def _fix_id(section: str, item: dict) -> str:
+    raw = re.sub(r"\s+", "-", str(item.get("id") or "").strip())
+    raw = re.sub(r"[^A-Za-z0-9._-]", "", raw)
+    m = re.match(r"^([A-Za-z]{1,3})-(.+)$", raw)
+    if m:
+        raw = m.group(1).upper() + "-" + m.group(2)
+    if not ID_RE.match(raw):
+        body = re.sub(r"[^A-Za-z0-9._-]", "", raw.replace("-", "_", 1)) or \
+            re.sub(r"[^A-Za-z0-9]", "", str(item.get("text") or item.get("question") or item.get("argument") or ""))[:24] \
+            or hashlib.sha1(json.dumps(item, sort_keys=True, default=str).encode()).hexdigest()[:8]
+        raw = f"{PREFIX.get(section, 'C')}-{body}"
+    return raw
+
+
+def _sources(v, default_loc) -> list:
+    out = []
+    for x in (v if isinstance(v, list) else ([v] if v else [])):
+        if isinstance(x, str) and x.strip():
+            out.append({"loc": x.strip()[:160]})
+        elif isinstance(x, dict):
+            loc = str(x.get("loc") or x.get("location") or x.get("where") or "").strip()
+            q = x.get("quote")
+            d = {"loc": loc or (str(q).strip()[:80] if isinstance(q, str) and q.strip() else default_loc or "unspecified")}
+            if isinstance(q, str) and q.strip():
+                d["quote"] = q.strip()
+            out.append(d)
+    return out
+
+
+def _evidence(v, fallback_ref: str) -> list:
+    out = []
+    types = _schema()["$defs"]["evidence"]["properties"]["type"]["enum"]
+    for x in (v if isinstance(v, list) else ([v] if v else [])):
+        if isinstance(x, str):
+            x = {"type": None, "ref": x}
+        if not isinstance(x, dict):
+            continue
+        t = str(x.get("type") or "").strip().lower()
+        ref = str(x.get("ref") or x.get("location") or "").strip()
+        if t not in types:
+            hint = (t + " " + ref).lower()
+            t = next((k for pat, k in EVIDENCE_HINTS if re.search(pat, hint)), None)
+        if not t:
+            continue
+        d = {"type": t, "ref": ref or fallback_ref or "see source"}
+        if isinstance(x.get("note"), str) and x["note"].strip():
+            d["note"] = x["note"].strip()
+        out.append(d)
+    return out
+
+
+def normalize_item(section: str, item: dict, known_ids: set, default_loc: str | None = None) -> dict | None:
+    """Make a model's ledger item fit the schema wherever the fix is mechanical. Returns None if nothing can."""
+    if not isinstance(item, dict) or section not in LEDGER_SECTIONS:
+        return None
+    x = {k: v for k, v in item.items() if v is not None}
+    x["id"] = _fix_id(section, x)
+    for k in ("text", "question", "argument", "qualifier", "note", "resolution_note", "probe", "breaks",
+              "why_not_resolvable", "answer_format", "default_if_unanswered", "raised_by"):
+        if k in x and not isinstance(x[k], str):
+            x[k] = json.dumps(x[k], ensure_ascii=False) if isinstance(x[k], (dict, list)) else str(x[k])
+    req = _required(section)
+    if section in ("assumptions", "claims"):
+        x["source"] = _sources(x.get("source"), default_loc) or [{"loc": default_loc or "unspecified"}]
+        if section == "claims":
+            x["status"] = pick_enum(section, "status", x.get("status"), "ASSERTED")
+            by_status = {"PROVEN": "theorem", "SHOWN": "empirical", "MEASURED": "empirical", "CODE_FACT": "computational",
+                         "DERIVED": "theorem"}
+            x["kind"] = pick_enum(section, "kind", x.get("kind"), by_status.get(x["status"], "interpretive"))
+            x["evidence"] = _evidence(x.get("evidence"), x["source"][0]["loc"])
+            for k in ("depends_on", "challenges"):
+                if k in x:
+                    ids = x[k] if isinstance(x[k], list) else [x[k]]
+                    ids = [i for i in ids if isinstance(i, str) and i in known_ids]
+                    if ids:
+                        x[k] = ids
+                    else:
+                        x.pop(k)
+            if "fails_when" in x:
+                fw = x["fails_when"] if isinstance(x["fails_when"], list) else [x["fails_when"]]
+                x["fails_when"] = [str(i) for i in fw if isinstance(i, (str, int, float))] or None
+            tr = x.get("transfer")
+            if isinstance(tr, dict):
+                tr = dict(tr)
+                port = tr.get("portable")
+                tr["portable"] = "yes" if port is True else "no" if port is False else pick_enum(
+                    "claims", "transfer_portable", port) if False else (str(port).strip().lower() if port is not None else None)
+                if tr.get("portable") not in ("yes", "no", "conjectured"):
+                    tr.pop("portable", None)
+                if not isinstance(tr.get("note"), str) or not tr["note"].strip():
+                    tr.pop("note", None)
+                x["transfer"] = tr or None
+            elif "transfer" in x:
+                x.pop("transfer")
+        else:
+            st = pick_enum(section, "status", x.get("status"))
+            origin = pick_enum(section, "origin", x.get("origin"))
+            if origin is None:
+                origin = "implicit" if st == "ASSUMED_IMPLICIT" else "explicit"
+            if st is None:
+                st = "ASSUMED_IMPLICIT" if origin == "implicit" else "ASSUMED_EXPLICIT"
+            x["origin"], x["status"] = origin, st
+            x["testable"] = pick_enum(section, "testable", x.get("testable"), "domain_argument_only")
+            kind = pick_enum(section, "kind", x.get("kind"))
+            if kind:
+                x["kind"] = kind
+            else:
+                x.pop("kind", None)
+    elif section == "challenges":
+        x["attack"] = pick_enum(section, "attack", x.get("attack"), "underspecified")
+        x["resolution"] = pick_enum(section, "resolution", x.get("resolution"), "open")
+        x.setdefault("argument", "")
+        if x.get("author_question") not in known_ids:
+            x.pop("author_question", None)
+        if "evidence" in x:
+            x["evidence"] = _evidence(x.get("evidence"), "") or None
+    elif section == "author_questions":
+        x["priority"] = pick_enum(section, "priority", x.get("priority"), "medium")
+        blocks = x.get("blocks") if isinstance(x.get("blocks"), list) else [x.get("blocks")]
+        x["blocks"] = [b for b in blocks if isinstance(b, str) and b in known_ids]
+        x.setdefault("why_not_resolvable", "not settled by the paper, the code or a check")
+        x.setdefault("answer_format", "short answer")
+        x.setdefault("default_if_unanswered", "read the claim narrowly")
+        for k in ("answer", "answered_by"):
+            x.setdefault(k, None)
+    # drop empty optional fields; keep required ones even when empty
+    out = {}
+    for k, v in x.items():
+        if v is None and k in req:
+            v = "" if k in ("text", "question", "argument") else v
+        if v is None and k not in ("answer", "answered_by"):
+            continue
+        if isinstance(v, str) and not v.strip() and k not in req:
+            continue
+        out[k] = v
+    if section == "claims" and "evidence" not in out:
+        out["evidence"] = []
+    return out
 
 
 def _unbool(x):

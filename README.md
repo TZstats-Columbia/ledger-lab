@@ -70,18 +70,19 @@ Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss
 
 ### Rate limits: what keeps a first run from being refused
 
-- **The router books capacity before it sends.** It knows each lane's (key + model) minute window from Groq's headers, books the request's tokens, and picks the least recently used lane that has room. When every lane is full it waits a few seconds instead of sending and being refused. A live run of 55 calls got no 429 at all.
+- **The router books capacity before it sends.** It knows each lane's (key + model) minute window from Groq's headers, books the request's tokens, and picks the least recently used lane that has room. When every lane is full it waits a few seconds instead of sending and being refused. It books the prompt plus a learned reply size per model, not the completion cap: measured on 14 November 2026, Groq's minute limit charges prompt plus actual completion tokens and does not refuse a request whose cap exceeds what is left. Booking the cap had cost 15 to 25 seconds of waiting on every call.
 - **Several keys.** Paste keys separated by commas, or put `GROQ_API_KEY_2` (and `_3` ...) in `.env`. Only keys from **different Groq organisations** add quota; two keys of one organisation share it.
 - **Every model is probed at Check key** (one tiny request per key and model), so the router starts with real limits, and a model or key that is out for the day is known before the run starts.
 - **A plan before each run.** The page estimates the tokens the steps need and compares them with what your keys have left today. If it will not fit, a note says so (the run still starts), and the run pauses cleanly when the budget runs out.
 - **A model that is out for the day is not waited on.** The router routes around it, and in the test a batch or the grader moves to a model with budget. Wait messages name the model and the reason (out for today, resting after a refusal, or at the minute limit).
-- **Empty optional fields no longer cost items.** Small models write `qualifier: null` or `author_question: ""`; these are dropped before validation, so the item is kept.
+- **Model output is normalized before validation.** Small models get the shape right and the details wrong: a claim kind from the assumptions list, a status in the wrong case, evidence as a bare string or with `ref: ""`, `qualifier: null`, an id with spaces, a `depends_on` id that does not exist. `ledger_upsert` fixes all of that from the schema (`lab/tools.py`, `normalize_item`), so a part needs no repair call and loses no item. The validator still has the last word.
+- **No internal error can stop a stage.** Each part of the paper, part of the code, attack group and settle group runs under a guard: an error is written to `logs/crash.txt`, the ledger is put back as it was before that unit, the unit is marked done and the run goes on. The page says so in the feed.
 - **A daily limit is remembered** across restarts of the app (`workspaces/_quota.json`), and a request Groq calls too large is retried with less context instead of failing the step.
 - **No step can loop.** Every lean step is a fixed number of calls set by the paper's and the code's size, so the plan line is close to what a run spends, and nothing re-reads. (The agent loop that the full harness uses also has a read guard now: it tracks what was read, refuses re-reads of the same pages, makes an agent save before reading on, and refuses a whole-file rewrite of `ledger.yaml` that would drop items.)
 
 The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
 
-Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 230K tokens and 13 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 175K tokens and 10 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 

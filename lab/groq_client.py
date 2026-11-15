@@ -57,6 +57,24 @@ class QuotaPaused(GroqError):
 
 
 _EST: dict[str, float] = {}    # per model: Groq's real prompt tokens / our estimate (tokenisers differ; code runs dense)
+_OUT: dict[str, float] = {}    # per model: a running average of completion tokens, for booking the minute window
+# Measured 14 Nov 2026 on all three free models: Groq's minute limit charges prompt + actual completion tokens, and it
+# does not refuse a request whose completion cap exceeds what is left. So the router books the expected reply, not the
+# cap; booking the cap cost 15-25 s of waiting on every call.
+
+
+def book_out(model: str, cap: int) -> int:
+    return int(min(cap, max(300, 1.5 * _OUT.get(model, 900))))
+
+
+def learn_out(model: str, completion_tokens: int):
+    if not completion_tokens:
+        return
+    _OUT[model] = round(0.7 * _OUT.get(model, float(completion_tokens)) + 0.3 * completion_tokens)
+    with _QLOCK:
+        q = load_quota()
+        q["out"] = {**q.get("out", {}), model: _OUT[model]}
+        save_quota(q)
 
 
 def _raw_est(messages, tools=None) -> int:
@@ -73,7 +91,7 @@ def est_tokens(messages, tools=None, model: str | None = None) -> int:
 def learn_estimate(model: str, messages, tools, prompt_tokens: int):
     raw = _raw_est(messages, tools)
     if raw > 500 and prompt_tokens:
-        ratio = min(2.0, max(1.0, prompt_tokens / raw))       # never below 1: overbooking is safe, underbooking is a 429
+        ratio = min(2.0, max(0.85, prompt_tokens / raw))      # measured 0.72 on all three models; 0.85 keeps a margin
         _EST[model] = round(0.7 * _EST.get(model, 1.0) + 0.3 * ratio, 3)
         with _QLOCK:
             q = load_quota()
@@ -143,7 +161,7 @@ def load_quota() -> dict:
         q = {}
     today = dt.date.today().isoformat()
     if q.get("date") != today:
-        q = {"date": today, "headers": q.get("headers", {}), "est": q.get("est", {}),
+        q = {"date": today, "headers": q.get("headers", {}), "est": q.get("est", {}), "out": q.get("out", {}),
              "blocked": {k: v for k, v in q.get("blocked", {}).items() if v > time.time()}}
     for f in ("tokens", "requests", "lanes", "headers", "blocked"):
         q.setdefault(f, {})
@@ -271,6 +289,8 @@ class Router:
     def set_keys(self, keys: list[str]):
         if not _EST:
             _EST.update(load_quota().get("est", {}))          # learned token scales from earlier runs
+        if not _OUT:
+            _OUT.update(load_quota().get("out", {}))
         self.keys = list(keys)
         # interleave so that consecutive lanes differ in model first, then in key
         self.lanes = [(k, m, lane_name(k, m)) for m in self.models for k in self.keys]
@@ -301,22 +321,24 @@ class Router:
         """((key, model, lane, need), 0) if a lane can take the request now, else (None, seconds until one can).
         `raw` is the unscaled prompt estimate; each model's need is raw x its learned scale + the completion cap.
         Models whose replies were capped below `min_out` (qwen's output limit) are used only if nothing else is."""
-        if min_out and any(_OUT_CAP.get(m, 1 << 30) >= min_out for m in self.models) and \
-                any(_OUT_CAP.get(m, 1 << 30) < min_out for m in self.models):
-            keep = [ln for ln in self.lanes if _OUT_CAP.get(ln[1], 1 << 30) >= min_out]
+        # A model whose replies Groq capped (qwen's output-per-minute limit) is used only when the cap still fits
+        # the reply this model usually gives, or when every other lane would wait more than 20 s anyway.
+        fits = {m: _OUT_CAP.get(m, 1 << 30) >= min(min_out or cap, book_out(m, cap)) for m in self.models}
+        if min_out and any(fits.values()) and not all(fits.values()):
+            keep = [ln for ln in self.lanes if fits[ln[1]]]
             full, self.lanes = self.lanes, keep
             try:
                 got = self.pick(raw, cap)
             finally:
                 self.lanes = full
-            if got[0] is not None or got[1] < 60:
+            if got[0] is not None or got[1] < 20:
                 return got
         q = load_quota()
         now, waits, ready = time.time(), [], []
         why: dict[str, str] = {}
         with _LLOCK:
             for key, m, n in self.lanes:
-                need = int(raw * _EST.get(m, 1.0)) + cap
+                need = int(raw * _EST.get(m, 1.0)) + book_out(m, cap)
                 st = _lane_state(n)
                 tpm = self._tpm(st)
                 if need > tpm * 0.95:
@@ -623,10 +645,12 @@ class Groq:
         data = r.json()
         u = data.get("usage", {})
         learn_estimate(model, clean, tools, u.get("prompt_tokens", 0))
+        learn_out(model, u.get("completion_tokens", 0))
         self.usage.add(label, model, u)
         record_usage(lane, u.get("total_tokens", u.get("prompt_tokens", 0) + u.get("completion_tokens", 0)))
         msg = data["choices"][0]["message"]
         msg["_model"] = model
+        msg["_finish"] = data["choices"][0].get("finish_reason")     # "length" = cut off by the completion cap
         return msg
 
 

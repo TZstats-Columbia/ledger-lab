@@ -69,6 +69,10 @@ kinds = {}
 for e in evs:
     kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
 print("event kinds:", kinds)
+dropped = [e["msg"] for e in evs if e["kind"] == "warn" and ("kept " in e["msg"] or "did not validate" in e["msg"] or "skipped" in e["msg"])]
+assert not dropped, "items were dropped or parts skipped: " + " | ".join(dropped)[:400]
+assert kinds.get("error", 0) == 0, "an error event was logged"
+print("no dropped items, no repairs needed, no errors")
 print("phases:", sorted({e["data"]["phase"] for e in evs if e["kind"] == "step"}))
 print("results:", [e["msg"][:90] for e in evs if e["kind"] == "result"])
 requests.post(f"{APP}/api/projects/{pid}/run", headers=H, json={"stages": ["questions", "answer", "grade"],
