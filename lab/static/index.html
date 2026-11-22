@@ -11,15 +11,17 @@
 <header class="top">
   <div class="brand"><span class="logo">◆</span> Ledger Lab <span class="sub">a paper and its code in, a verified ledger and transfer kit out</span></div>
   <div class="keybox">
-    <input id="key" type="password" placeholder="Groq API key (gsk_…); several keys: separate with commas" autocomplete="off" spellcheck="false" aria-label="Groq API key">
+    <label for="key" class="keylabel">Groq key</label>
+    <input id="key" type="password" placeholder="gsk_…  (several: separate with commas)" autocomplete="off" spellcheck="false" aria-label="Groq API key">
     <select id="model" aria-label="Main model"></select>
     <button id="checkKey" class="ghost">Check key</button>
     <span id="keyStatus" class="pill muted">no key</span>
   </div>
 </header>
 
+<button id="sideToggle" class="ghost side-toggle" aria-expanded="false" aria-controls="side">Projects and budget</button>
 <div class="layout">
-  <aside class="side">
+  <aside class="side" id="side">
     <button id="newBtn" class="primary wide">+ New paper</button>
     <div class="side-h">Projects</div>
     <ul id="projects" class="plist"></ul>
@@ -87,6 +89,7 @@
     <div class="ptitle">
       <h1 id="pName"></h1>
       <div id="pMeta" class="muted small"></div>
+      <div id="pLive" class="muted small" aria-live="off"></div>
     </div>
     <div class="runctl">
       <span id="sampleBadge" class="pill muted" hidden title="A finished build shipped with the app. It replays; it does not call Groq.">saved sample</span>
@@ -103,10 +106,6 @@
     <div class="stagebanner" id="stageBanner"><span class="sb-step" id="sbStep">Ready</span><b class="sb-title" id="sbTitle">Six steps, from the paper to the kit</b><span class="sb-what" id="sbWhat">Click Build the ledger, or open a saved run, to watch them light up.</span></div>
   </section>
 
-  <section class="flow" id="flow" aria-label="Pipeline"></section>
-
-  <section class="counters" id="counters"></section>
-
   <section class="now" id="now" hidden>
     <div class="now-h"><span class="livedot"></span><span id="nowText"></span></div>
     <div class="now-think" id="nowThink" hidden></div>
@@ -119,31 +118,41 @@
     </div>
   </section>
 
+  <section class="flow" id="flow" aria-label="Pipeline"></section>
+
+  <section class="counters" id="counters"></section>
+
+
   <nav class="tabs" id="tabs">
     <button data-tab="activity" class="on">Activity</button>
-    <button data-tab="overview">Overview</button>
-    <button data-tab="card">Transfer card</button>
-    <button data-tab="checklist">Reuse checklist</button>
-    <button data-tab="codemap">Code map</button>
+    <button data-tab="kit">Kit</button>
     <button data-tab="ledger">Ledger</button>
-    <button data-tab="more">Digest and questions</button>
     <button data-tab="eval">Test it (optional)</button>
     <button data-tab="files">Files</button>
   </nav>
   <section id="tab-activity" class="tab on">
     <div class="feedbar">
-      <label class="small"><input type="checkbox" id="showThink" checked> show model thinking</label>
+      <label class="small" title="The models' own working notes: half-sentences, useful for debugging"><input type="checkbox" id="showThink"> show the models' raw notes</label>
       <label class="small"><input type="checkbox" id="showRaw"> raw log</label>
     </div>
     <div id="feed" class="feed" aria-live="polite"></div>
     <div id="log" class="log" hidden></div>
   </section>
-  <section id="tab-overview" class="tab"></section>
-  <section id="tab-card" class="tab"></section>
-  <section id="tab-checklist" class="tab"></section>
-  <section id="tab-codemap" class="tab"></section>
+  <section id="tab-kit" class="tab">
+    <nav class="subtabs" id="kitTabs" aria-label="Kit documents">
+      <button data-sub="card" class="on">Transfer card</button>
+      <button data-sub="checklist">Reuse checklist</button>
+      <button data-sub="codemap">Code map</button>
+      <button data-sub="more">Digest and author questions</button>
+      <button data-sub="overview">Numbers</button>
+    </nav>
+    <div id="tab-card" class="sub on"></div>
+    <div id="tab-checklist" class="sub"></div>
+    <div id="tab-codemap" class="sub"></div>
+    <div id="tab-more" class="sub"></div>
+    <div id="tab-overview" class="sub"></div>
+  </section>
   <section id="tab-ledger" class="tab"></section>
-  <section id="tab-more" class="tab"></section>
   <section id="tab-eval" class="tab"></section>
   <section id="tab-files" class="tab"></section>
 
