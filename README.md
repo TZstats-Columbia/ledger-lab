@@ -86,13 +86,15 @@ Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss
 
 The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
 
-Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 135K tokens: about 6 minutes on one key, faster with a second key from another Groq organisation (under 2 minutes with four). That is well inside one key's day (about 570K across three models). The optional test is another 160K or so. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 135K tokens: about 6 minutes on one key, faster with a second key from another Groq organisation (under 2 minutes with four). That is well inside one key's day (about 570K across three models). The optional test is another 140K to 170K with three arms, so a build and the test fit on one key in a day, even for a 50-page paper with a package-style repository. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 
 - **The checks run code.** The extractor and the adversary run the authors' code and scripts they write themselves, in your Codespace or on your machine. Use papers whose code you would run yourself. In a Codespace that code runs in a throwaway container.
 - **One model family throughout.** The questions, gold answers, ledger and grades all come from models of the same family unless you edit the questions. Treat the scores as a screen and read the overclaims yourself.
 - **Small models build weaker ledgers** than the large model the paper used. That is part of what the test measures.
+- **The test is noisy at 10 questions.** Grading the same answers twice moved an arm's score by up to 3 of 20 points, so read a difference of a few points as no difference.
+- **The "ledger" arm is the ledger before the adversary** (`ledger-v1.yaml`). The reviewed ledger is in the "package" arm.
 
 ## Layout
 

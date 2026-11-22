@@ -9,7 +9,7 @@ const chipClass = (s) => {
   s = String(s || "");
   if (EST.includes(s) || ["upheld_claim", "passed"].includes(s)) return "est";
   if (NOTEST.includes(s) || ["claim_narrowed", "open"].includes(s)) return "notest";
-  if (["CONTESTED", "claim_downgraded", "failed"].includes(s)) return "cont";
+  if (["CONTESTED", "claim_downgraded", "failed", "crashed"].includes(s)) return "cont";
   return "auth";
 };
 const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" : String(n ?? 0));

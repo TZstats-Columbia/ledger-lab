@@ -317,8 +317,15 @@ def check_results(k: Path) -> dict:
                 continue
             if "check" in d:
                 out[str(d["check"])] = {"pass": bool(d.get("pass")), "file": f.relative_to(k).as_posix(),
-                                        "claims": d.get("claims", [])}
+                                        "claims": d.get("claims", []),
+                                        "crashed": isinstance(d.get("result"), dict) and "error" in d["result"]
+                                        and not d.get("pass")}
     return out
+
+
+def _crashed(r: dict) -> bool:
+    """A check that raised before it could test its claim (the template's emit of {"error": ...})."""
+    return bool(r.get("crashed"))
 
 
 def evidence_audit(L: dict, k: Path) -> list[str]:
@@ -371,6 +378,7 @@ def ledger_health(p: Project) -> dict | None:
         "established_share": round(est / total, 3),
         "contested": st.get("CONTESTED", 0),
         "checks": len(res), "checks_passed": sum(1 for x in res.values() if x["pass"]),
+        "checks_crashed": sum(1 for x in res.values() if _crashed(x)),
         "evidence_problems": evidence_audit(L, p.k),
         "missing_quotes": [x["id"] for x in claims + assumptions
                            if not any(s.get("quote") for s in x.get("source", []) if isinstance(s, dict))
@@ -907,7 +915,7 @@ class Runner(threading.Thread):
                 f"questions, {h.get('status_changes_after_adversary', 0)} status changes. Agent: {summary[:150]}")
 
     # ---- lean (free plan) passes driven by the harness ----------------------------------
-    def _json_call(self, base: list[dict], label: str, max_tokens: int = 2500, attempts: int = 2) -> dict:
+    def _json_call(self, base: list[dict], label: str, max_tokens: int = 2500, attempts: int = 3) -> dict:
         """One JSON-object reply. A retry is base + the last reply (cut) + a short correction, so it never grows."""
         msgs = base
         for _ in range(attempts):
@@ -927,6 +935,9 @@ class Runner(threading.Thread):
                 msgs = base + [{"role": "user", "content": "Your reply was cut off. Return fewer and shorter items, "
                                                            "the most important ones. JSON only."}]
                 continue
+            # what came back, so a lost unit can be diagnosed (22 Nov 2026: an Attack group lost with budget left)
+            self.log("debug", f"{label}: {m.get('_model')} reply was not JSON (finish {m.get('_finish')}, "
+                              f"{len(text)} chars): {text[:160]!r}")
             msgs = base + [{"role": "assistant", "content": text[:1200]},
                            {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
         # (21 Nov 2026: with gpt-oss out for the day, qwen's 800-token replies were cut off on every Attack group,
@@ -985,6 +996,28 @@ class Runner(threading.Thread):
                 if pos >= 0:
                     out.append(f"[{it.get('id')}] ...{paper[max(0, pos - per // 3):pos + 2 * per // 3]}...")
         return "\n\n".join(out)
+
+    def _proofs(self, items: list[dict], paper: str, per: int = 450, limit: int = 1800) -> str:
+        """Which results the paper proves (its "Proof of ..." headings), and the start of the proof of every result
+        these items name. (22 Nov 2026: with only the text around a claim's quote, Attack and Settle downgraded
+        PPI's appendix propositions for "no proof", though the paper proves them in the appendix.)"""
+        heads = {}
+        for m in _PROOF_HEAD.finditer(paper):
+            heads.setdefault(_label(m.group(1), m.group(2)), m.end())
+        if not heads:
+            return ""
+        out = ["The paper has proofs headed: " + ", ".join(f"Proof of {k}" for k in heads)[:700]]
+        named = []
+        for it in items:
+            txt = " ".join([str(it.get("text") or "")] + [str((s or {}).get("loc") or "") + " " + str((s or {}).get("quote") or "")
+                                                     for s in (it.get("source") or []) if isinstance(s, dict)])
+            for m in _RESULT_REF.finditer(txt):
+                lab = _label(m.group(1), m.group(2))
+                if lab in heads and lab not in named:
+                    named.append(lab)
+        for lab in named:
+            out.append(f"[Proof of {lab}] {paper[heads[lab]:heads[lab] + per].strip()} ...")
+        return "\n\n".join(out)[:limit]
 
     def _checks_digest(self, limit: int = 2500) -> str:
         lines = []
@@ -1181,7 +1214,7 @@ class Runner(threading.Thread):
                      "at most 70 lines, each check printing one JSON line with emit(); small sizes and few repetitions "
                      "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
                      "below say: an argument typed np.ndarray is a numpy array of the right shape (a mean vector "
-                     "np.zeros(d), a covariance np.eye(d)), never a plain number. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
+                     "np.zeros(d), a covariance np.eye(d)), never a plain number. Functions often return arrays even for one value: turn a result into a number with np.ravel(x)[0].item(), never float(x) (numpy 2 refuses float() of an array that is not 0-d). Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
                      + "\n\n# Functions in the code (each line starts with the module: `from <module> import <name>`; "
                      "-> what each returns)\n" + "\n".join(sigs)[:4600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out, best = base, "", None
@@ -1226,6 +1259,10 @@ class Runner(threading.Thread):
                           if len(crashed) > 1 and len({c.split('"error"')[-1][:80] for c in crashed}) == 1 else "")) \
                     if lines else \
                     ("Running it printed no check lines. Output:\n" + out[-1200:])
+                if "0-dimensional arrays" in out + "\n".join(crashed):     # numpy 2 (PPI, 22 Nov 2026)
+                    why += ("\nA function returned an array where the script expected one number: write "
+                            "np.ravel(x)[0].item() instead of float(x), and unpack (lo, hi) = map(lambda v: "
+                            "np.ravel(v)[0].item(), ci).")
                 hint = [f"{nm} is defined in module {where[nm]}." for nm in
                         dict.fromkeys(re.findall(r"cannot import name '(\w+)'", out + "\n".join(crashed))) if nm in where]
                 why += ("\n" + " ".join(hint)) if hint else ""
@@ -1256,15 +1293,21 @@ class Runner(threading.Thread):
                 changed.append(c)
         if changed:
             self._merge(box, {"claims": list({c["id"]: c for c in changed}.values())}, ("claims",), "checks")
-        failed = [k for k, r in res.items() if not r["pass"]]
+        crashed = [k for k, r in res.items() if not r["pass"] and _crashed(r)]
+        failed = [k for k, r in res.items() if not r["pass"] and k not in crashed]
         if failed:
             self.log("warn", f"checks that failed (no status changed): {', '.join(failed[:8])}")
-        self.step("extract", "checks", f"ran the checks: {sum(r['pass'] for r in res.values())} of {len(res)} passed",
-                  1, 1, [{"sec": "check", "id": k, "status": "passed" if r["pass"] else "failed",
-                          "change": "passed" if r["pass"] else "failed",
+        if crashed:
+            self.log("warn", f"checks that crashed before testing anything (no status changed): "
+                             f"{', '.join(crashed[:8])}; run Read and check again to retry them")
+        self.step("extract", "checks", f"ran the checks: {sum(r['pass'] for r in res.values())} of {len(res)} passed"
+                  + (f", {len(crashed)} crashed" if crashed else ""),
+                  1, 1, [{"sec": "check", "id": k, "status": "passed" if r["pass"] else "crashed" if _crashed(r) else "failed",
+                          "change": "passed" if r["pass"] else "crashed" if _crashed(r) else "failed",
                           "text": ("supports " + ", ".join(r["claims"])) if r["claims"] else ""}
                          for k, r in res.items()])
-        return f"{sum(r['pass'] for r in res.values())}/{len(res)} checks passed"
+        nc = sum(1 for r in res.values() if _crashed(r))
+        return f"{sum(r['pass'] for r in res.values())}/{len(res)} checks passed" + (f" ({nc} crashed)" if nc else "")
 
     def _prepare_deps(self, code: Path) -> list[str]:
         """Make the authors' package importable for the checks. Dependencies the code declares (requirements,
@@ -1373,9 +1416,10 @@ class Runner(threading.Thread):
                        '"proof|figure|table|code|check", "ref": "...", "note": "..."}]}], "missed_items": [{"kind": '
                        '"claim|assumption", "text": "...", "source": "...", "proposed_status": "..."}], "verified_ok": '
                        '["<ids you attacked and could not break>"]}. At most 2 challenges, your strongest; no challenge '
-                       f"without a concrete argument.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
+                       f"without a concrete argument. Two rules: a claim the paper proves (see the proof headings below) is not an evidence gap because its proof is not in the excerpt; and the check results are short scripts a model wrote and ran once with one seed, so a failed check is a lead to name, never on its own a reason to doubt a proved result.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
                        + _compact_claims(grp)[:3600]
-                       + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 500)[:3000])
+                       + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 500)[:3000]
+                       + "\n\n# Proofs in the paper\n" + (self._proofs(grp, paper) or "(no proof headings found)"))
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                       label="challenge")
                 if got.get("_failed"):
@@ -1447,11 +1491,15 @@ class Runner(threading.Thread):
                        'claim you change, same id, with the challenge id added to its "challenges" list>], '
                        '"author_questions": [<full items for to_author cases>]}. Use to_author only when neither the '
                        "paper, the code nor a check can settle it. A narrowed claim gets new text or a qualifier; a "
-                       "downgraded one a weaker status.\n\n# Challenges\n"
+                       "downgraded one a weaker status. Do not downgrade a PROVEN claim for a missing proof when the "
+                       "paper has a proof of that result (headings below), and never on a failed check alone: "
+                       "those scripts were written by a model and run once; settle such a challenge as "
+                       "upheld_claim or open.\n\n# Challenges\n"
                        + json.dumps(grp, ensure_ascii=False)[:2500]
                        + "\n\n# Target claims\n" + yaml.safe_dump(targets, sort_keys=False, allow_unicode=True,
                                                                   width=110)[:3000]
-                       + "\n\n# Paper text around them\n" + self._snippets(targets, paper, 600)[:2500])
+                       + "\n\n# Paper text around them\n" + self._snippets(targets, paper, 600)[:2500]
+                       + "\n\n# Proofs in the paper\n" + (self._proofs(targets, paper) or "(no proof headings found)"))
                 before = self._items()
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                       label="adjudicate")
@@ -1649,13 +1697,7 @@ class Runner(threading.Thread):
         fmt = ('{"id": "c1", "category": "<one of: ' + ", ".join(CATEGORIES) + '>", "question": "1-3 sentences", '
                '"gold": "2-4 sentences", "status": "the epistemic label a full answer must convey", '
                '"must": ["1-3 short points"], "overclaim_if": "... or empty", "where": "section / equation / file:line"}')
-        size = 9000
-        parts = [("paper", a, paper[a:a + size]) for a in range(0, len(paper), size)]
-        code = self.p.root / "source" / "code"
-        for fp in sorted(code.rglob("*.py")) if code.exists() else []:
-            txt = fp.read_text(encoding="utf-8", errors="replace")
-            if len(txt) > 150:
-                parts.append((f"code:{fp.relative_to(code).as_posix()}", 0, txt[:size]))
+        parts = question_parts(paper, self.p.root / "source" / "code", n)
         for rnd in range(3):                                  # more rounds only if a short paper gave too few
             if len(cands["items"]) >= n + 2:
                 break
@@ -2015,11 +2057,17 @@ class Runner(threading.Thread):
                     {"role": "user", "content": "\n\n".join(parts) + f"\n\nGrade sets {', '.join(letters)} on "
                      f"{', '.join(q['id'] for q in batch)}. JSON only."}]
             for attempt in range(3):
-                m = client.chat(msgs, label="grade", temperature=0, max_tokens=1800 if self.lean else 6000,
-                                effort="medium", json_mode=True)
-                d = _parse_json(m.get("content") or "")
+                # retries think less and get more room: a medium-effort reply can spend its whole budget reasoning
+                # and return nothing (22 Nov 2026: PPI grading stopped on Q1 after three unparseable replies)
+                m = client.chat(msgs, label="grade", temperature=0,
+                                max_tokens=(1800 if attempt == 0 else 3000) if self.lean else 6000,
+                                effort="medium" if attempt == 0 else "low", json_mode=True)
+                text = m.get("content") or ""
+                d = _parse_json(text)
                 if d and all(isinstance(d.get(q["id"]), dict) for q in batch):
                     break
+                self.log("debug", f"grader {m.get('_model')} reply for {batch[0]['id']}: finish {m.get('_finish')}, "
+                                  f"{len(text)} chars: {text[:160]!r}")
                 self.log("warn", f"grader reply for {batch[0]['id']} did not parse; retrying")
             else:
                 raise RuntimeError("the grader did not return usable JSON")
@@ -2533,6 +2581,41 @@ def paper_parts(paper: str, size: int = 7000, overlap: int = 300) -> list[tuple[
     return parts
 
 
+_KINDS = r"(Theorem|Proposition|Corollary|Lemma|Claim)"
+_PROOF_HEAD = re.compile(r"Proof\s+(?:of\s+)?" + _KINDS + r"\s+([A-Z]?\.?\d+(?:\.\d+)*)")
+_RESULT_REF = re.compile(r"\b" + _KINDS + r"\s+([A-Z]?\.?\d+(?:\.\d+)*)")
+
+
+def _label(kind: str, num: str) -> str:
+    return f"{kind} {num.rstrip('.')}"
+
+
+def _spread(items: list, k: int) -> list:
+    """k items evenly spaced through the list (all of them if there are no more than k)."""
+    if len(items) <= k:
+        return items
+    return [items[round(i * (len(items) - 1) / max(1, k - 1))] for i in range(k)] if k > 1 else items[:1]
+
+
+def question_parts(paper: str, code: Path, n: int, size: int = 9000) -> list[tuple[str, int, str]]:
+    """The source parts the test writer reads: the paper without its reference list, and the method's code files
+    (no tests, docs, setup or plotting files), spread evenly to at most n + 4 parts, about a third of them code.
+    (22 Nov 2026: the writer read all 42 parts of the PPI paper and its 44 files, tests included, to pick 10
+    questions, and the test no longer fitted one free key after a build.)"""
+    pp = [("paper", a, paper[a:b]) for a, b in paper_parts(paper, size=size, overlap=0)]
+    cp = []
+    for fp in sorted(code.rglob("*.py")) if code.exists() else []:
+        rel = fp.relative_to(code).as_posix()
+        if _support(rel) or _plotting(fp):
+            continue
+        txt = fp.read_text(encoding="utf-8", errors="replace")
+        if len(txt) > 150:
+            cp.append((f"code:{rel}", 0, txt[:size]))
+    cap = max(12, n + 4)
+    nc = min(len(cp), max(cap // 3, cap - len(pp)))
+    return _spread(pp, cap - nc) + sorted(cp, key=lambda x: -len(x[2]))[:nc]    # the largest files hold the method
+
+
 def write_kit(p: Project) -> list[str]:
     """Write the reuse checklist, the code map and stats.json next to the ledger. No model calls: everything is
     rearranged from the ledger, so every line keeps its ledger id."""
@@ -2674,6 +2757,7 @@ def stage_story(p: Project, stage: str) -> dict | None:
                 f". The ledger now holds {h.get('claims', 0)} claims and {h.get('assumptions', 0)} assumptions, each "
                 "tied to a quote or a line of code. "
                 + (f"A check script ran the authors' code: {passed} of {checks} checks passed"
+                   + (f" ({h.get('checks_crashed')} crashed before testing anything)" if h.get("checks_crashed") else "")
                    + (", so those claims are now MEASURED." if passed else ". A failed check changes no claim.")
                    if checks else "No check script ran, so no claim is MEASURED yet."))
         return {"text": text, "numbers": {"claims": h.get("claims", 0), "assumptions": h.get("assumptions", 0),
@@ -2741,8 +2825,11 @@ def estimate_run(p: Project, stages: list[str], options: dict, lean: bool = True
         "challenge": int(-(-claims // 6) * 2400),
         "adjudicate": int((-(-claims // 6) * 2 / 4 + 1) * 3500),
         "render": 3500,
-        "questions": int((chars / 9000 + n_code + 1) * CALL),
-        "answer": int(arms * -(-n // 2) * CALL * 0.9 + (min(chars, 220000) / 11000 + 2) * CALL),
+        # measured 22 Nov 2026 (target-aware paper, 3 arms, 10 questions): questions 53K for 15 calls, answer 64K,
+        # grade 19K; the old formula said 65K / 112K / 20K
+        "questions": int((len(question_parts(src.read_text(encoding="utf-8", errors="replace") if src.exists()
+                                             else "x" * chars, code, n)) + 1) * 4000),
+        "answer": int(arms * -(-n // 2) * CALL * 0.6 + (min(chars, 220000) / 11000 + 2) * CALL * 0.5),
         "grade": int(-(-n // 2) * CALL * 0.8),
     }
     st = p.state().get("stages", {})
