@@ -231,7 +231,12 @@ class Toolbox:
         env = dict(os.environ)
         for name in [n for n in env if n.startswith("GROQ_API_KEY")]:
             env.pop(name)                                   # the authors' code never needs a key
-        env["PYTHONPATH"] = os.pathsep.join([str(self.root / "source" / "code"), env.get("PYTHONPATH", "")])
+        code = self.root / "source" / "code"
+        dp = self.root / ".deps_path"                          # dependencies installed for this code (pipeline)
+        extra = [str(code / "src")] if (code / "src").is_dir() else []
+        if dp.exists() and (Path(dp.read_text(encoding="utf-8").strip()) / ".done").exists():
+            extra.append(dp.read_text(encoding="utf-8").strip())
+        env["PYTHONPATH"] = os.pathsep.join([str(code)] + extra + [env.get("PYTHONPATH", "")])
         env["PYTHONIOENCODING"] = "utf-8"
         env["MPLBACKEND"] = "Agg"
         self.log("run", f"python {rel}")

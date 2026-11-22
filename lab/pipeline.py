@@ -12,6 +12,7 @@ Stages (each reads and writes files in one project folder, so any stage can be r
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import io
 import json
 import os
@@ -280,7 +281,8 @@ def create_project(name: str, pdf_bytes: bytes | None = None, paper_url: str = "
     except Exception:
         shutil.rmtree(p.root, ignore_errors=True)
         raise
-    n_code = sum(1 for f in (src / "code").rglob("*") if f.is_file() and ".git" not in f.parts)
+    n_code = sum(1 for f in (src / "code").rglob("*")
+                 if f.is_file() and ".git" not in f.parts and f.suffix in CODE_SUFFIXES)
     st = {"id": pid, "name": name or title, "title_guess": title, "created": now(), "paper_url": paper_url,
           "code_url": code_url, "commit": commit, "paper_chars": len(text), "code_files": n_code,
           "code_links_in_paper": suggestions, "stages": {s: {"status": "pending"} for s in STAGES},
@@ -751,6 +753,10 @@ class Runner(threading.Thread):
             f.write_text(yaml.safe_dump(head, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
         card = self._json_card()
         parts = paper_parts(paper)
+        # a long paper gets fewer items per part, so the ledger stays near 25-60 claims (a 26-part paper gave 74
+        # claims and 38 assumptions from the text alone at 6 per part: 21 Nov 2026)
+        pc = max(2, min(6, round(48 / len(parts))))
+        pa = max(1, min(6, round(22 / len(parts))))
         for i, (a, b) in enumerate(parts):
             if i in prog["done"]:
                 continue
@@ -761,7 +767,8 @@ class Runner(threading.Thread):
                 have = "; ".join(f"{k}: {', '.join(v[-60:]) or 'none'}" for k, v in ids.items())
                 ask = (f"Part {i + 1} of {len(parts)} of the paper (chars {a}-{b}). Ids already in the ledger: {have}.\n\n"
                        "Reply with ONLY a JSON object with two keys, \"assumptions\" and \"claims\", each a list of the NEW "
-                       "items this part states (0-6 of each; skip anything already listed, and skip references, "
+                       f"items this part states (at most {pa} assumptions and {pc} claims, the most important; "
+                       "skip anything already listed, and skip references, "
                        "acknowledgements and boilerplate). Every item needs its required fields; source is "
                        "[{\"loc\": <section, page, equation or table>, \"quote\": <at most 20 words copied exactly>}]. "
                        "A claim that rests on an assumption lists it in depends_on (only ids that exist or that you add "
@@ -909,8 +916,8 @@ class Runner(threading.Thread):
             except (Cancelled, QuotaPaused):
                 raise
             except GroqError as e:
-                self.log("warn", f"{label}: Groq refused a request ({str(e)[:120]}); skipping this group")
-                return {}
+                self.log("warn", f"{label}: Groq refused a request ({str(e)[:120]})")
+                return {"_failed": "Groq refused the request"}
             self.think(m, label)
             text = (m.get("content") or "").strip()
             got = _json_obj(text)
@@ -922,7 +929,12 @@ class Runner(threading.Thread):
                 continue
             msgs = base + [{"role": "assistant", "content": text[:1200]},
                            {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
-        return {}
+        # (21 Nov 2026: with gpt-oss out for the day, qwen's 800-token replies were cut off on every Attack group,
+        # and each group was reported as "nothing broke")
+        why = "the replies were cut off by the model's reply limit" if m.get("_finish") == "length" \
+            else "the replies were not JSON"
+        self.log("warn", f"{label}: no usable reply after {attempts} tries ({why})")
+        return {"_failed": why}
 
     def _merge(self, box, got: dict, sections, label: str, repair: bool = True) -> int:
         """Upsert the returned items; if the ledger then fails validation, keep only the items that validate on
@@ -946,7 +958,7 @@ class Runner(threading.Thread):
                                       + "\n\nReturn the corrected items as ONLY a JSON object with the same keys and "
                                         "ids. Every id named in depends_on, challenges, target, blocks or "
                                         "author_question must exist in the ledger or be among these items."}], label)
-            if fixed:
+            if fixed and not fixed.get("_failed"):
                 return self._merge(box, fixed, sections, label, repair=False)
         kept = 0
         for sec, items in todo:
@@ -990,6 +1002,11 @@ class Runner(threading.Thread):
         claims cited by file:line and paper-vs-code divergences."""
         code = self.p.root / "source" / "code"
         files = sorted(code.rglob("*.py"), key=lambda f: f.name) if code.exists() else []
+        support = [f for f in files if _support(f.relative_to(code).as_posix())]
+        if support and len(support) < len(files):
+            files = [f for f in files if f not in support]
+            self.log("info", f"code pass: leaving out {len(support)} test, docs and setup file"
+                             f"{'s' if len(support) > 1 else ''}")
         plots = [f for f in files if _plotting(f)]
         if plots and len(plots) < len(files):
             # figure scripts restate the experiments and cost several calls; the check script and the code map
@@ -1018,19 +1035,34 @@ class Runner(threading.Thread):
                 parts[-1] = (r, a0, len(lines), t0 + "\n" + "\n".join(cur))
             elif cur:
                 parts.append((rel, start, len(lines), "\n".join(cur)))
-        kept = 0
+        if len(parts) > CODE_PARTS_MAX:
+            # large code: the start of every file first (imports, main functions), then second parts, and so on
+            byf: dict[str, list] = {}
+            for pt in parts:
+                byf.setdefault(pt[0], []).append(pt)
+            rr, k = [], 0
+            while len(rr) < len(parts):
+                rr += [v[k] for v in byf.values() if k < len(v)]
+                k += 1
+            keep = set(map(id, rr[:CODE_PARTS_MAX]))
+            self.log("info", f"code pass: {len(parts)} parts of code; reading {CODE_PARTS_MAX}, the start of every "
+                             "file first")
+            parts = [pt for pt in parts if id(pt) in keep]
+        kept = failed = 0
         L0 = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
         budget = max(12, 60 - len(L0.get("claims") or []))   # the extractor aims at 25-60 claims in all
         for i, (rel, a, b, text) in enumerate(parts):
             key = f"{rel}:{a}"
             if key in prog["done"]:
                 continue
+            if prog.get("kept", 0) >= budget:
+                self.step("extract", "code", f"claim budget reached ({budget} code facts); the remaining "
+                          f"{len(parts) - i} code parts are not read", len(parts), len(parts))
+                break
             _snap = self._ledger_text()
             try:
                 left = len([1 for r, aa, _, _ in parts[i:] if f"{r}:{aa}" not in prog["done"]])
                 per = max(1, min(3, round((budget - prog.get("kept", 0)) / max(1, left))))
-                if prog.get("kept", 0) >= budget:
-                    per = 1                                       # over budget: only the single most important item
                 ask = (f"Code part {i + 1} of {len(parts)}: source/code/{rel} lines {a}-{b}. The ledger's claims so far:\n"
                        f"{self._claims_index(1500, 70)}\n\nReply with ONLY a JSON object {{\"claims\": [...]}} holding 0-{per} NEW "
                        "claims about what this code really does that a user of the method needs (defaults, formulas, "
@@ -1043,6 +1075,11 @@ class Runner(threading.Thread):
                 before = self._items()
                 box.default_loc = f"{rel}:L{a}-L{b}"
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}], "extract")
+                if got.get("_failed"):
+                    failed += 1
+                    self.step("extract", "code", f"code part {i + 1}/{len(parts)} ({rel}) not read: {got['_failed']}; "
+                              "running the build again reads it", i + 1, len(parts))
+                    continue
                 got["claims"] = (got.get("claims") or [])[:per]
                 n_kept = self._merge(box, got, ("claims",), "code pass")
                 kept += n_kept
@@ -1061,7 +1098,7 @@ class Runner(threading.Thread):
                 self._unit_crash(f"code part {i + 1}/{len(parts)}", e, _snap)
                 prog["done"].append(f"{rel}:{a}")
                 prog_f.write_text(json.dumps(prog))
-        return f"{kept} code claims from {len(files)} files"
+        return f"{kept} code claims from {len(files)} files" + (f" ({failed} parts not read)" if failed else "")
 
     def _lean_checks(self, box) -> str:
         """Lean extract, step 3: one call writes a short check script that imports the authors' functions; the
@@ -1073,10 +1110,18 @@ class Runner(threading.Thread):
         res_rel = f"{K}/checks/lean_checks_results.jsonl"
         script_rel = f"{K}/checks/lean_checks.py"
         if not (self.p.root / res_rel).exists():
-            sigs = []
+            missing = self._prepare_deps(code)
+            if missing:
+                self.log("warn", f"checks skipped: the authors' code needs {', '.join(missing)}, which could not be "
+                                 f"installed here. Install with: pip install {' '.join(missing)} , then run the build "
+                                 "again; the paper and code are still read and attacked.")
+                self.step("extract", "checks", f"checks skipped: the code needs {', '.join(missing)}", 1, 1)
+                return f"no checks (missing {', '.join(missing)})"
+            sigs, where = [], {}
             for fp in sorted(code.rglob("*.py")):
-                if _plotting(fp):
-                    continue                                  # figure helpers are not what a check calls
+                if _plotting(fp) or _support(fp.relative_to(code).as_posix()):
+                    continue                                  # figure, test and docs helpers are not what a check calls
+                mod = _module_name(code, fp)
                 src = fp.read_text(encoding="utf-8", errors="replace").splitlines()
                 for n, ln in enumerate(src, 1):
                     if ln.startswith(("def ", "class ")) or ln.startswith("    def "):
@@ -1088,7 +1133,7 @@ class Runner(threading.Thread):
                                 if more.rstrip().endswith(":"):
                                     break
                             head = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", re.sub(r",\s*\)", ")", head)))
-                        sig = f"{fp.relative_to(code).as_posix()}:L{n}: {head[:260]}"
+                        sig = f"{mod}:L{n}: {head[:260]}"
                         # what it returns, so the script does not guess shapes (a check expected an intercept
                         # the code does not return: 21 Nov 2026, 0 of 3 checks passed)
                         ind = len(ln) - len(ln.lstrip())
@@ -1103,6 +1148,9 @@ class Runner(threading.Thread):
                                       if re.match(r"^\s{4}\w+\s*:\s*\S", b) and "def " not in b][:8]
                             sig += f"  fields: {'; '.join(fields)}" if fields else ""
                         sigs.append(sig)
+                        nm = re.match(r"(?:def|class)\s+(\w+)", head)
+                        if nm and ind == 0:
+                            where.setdefault(nm.group(1), mod)
             # public functions first: the private helpers would otherwise fill the space
             sigs.sort(key=lambda x: (": def _" in x or ":     def _" in x or ": class _" in x))
             tmpl = (SKILL_DIR / "templates" / "check_template.py").read_text(encoding="utf-8")
@@ -1110,7 +1158,23 @@ class Runner(threading.Thread):
             central = [c for c in L.get("claims") or [] if c.get("kind") in ("theorem", "empirical", "computational")
                        and c.get("status") in ("PROVEN", "SHOWN", "ASSERTED", "CODE_FACT")][:10]
             menu = "\n".join(f"{c['id']} [{c.get('status')}]: {str(c.get('text'))[:160]}" for c in central)
+            # functions the claims (or their code citations) name come first, then public ones; and a package that
+            # re-exports everything is said to (a check imported ppi_mean_ci from the wrong module: 21 Nov 2026)
+            cited = menu + " " + " ".join(str(s_.get("loc")) for c in L.get("claims") or [] for s_ in c.get("source") or []
+                                          if isinstance(s_, dict))
+            def _rank(x):
+                nm = re.search(r":L\d+: (?:def|class) (\w+)", x)
+                named = bool(nm) and re.search(r"\b" + re.escape(nm.group(1)) + r"\b", cited) is not None
+                return (not named, ": def _" in x or ":     def _" in x or ": class _" in x)
+            sigs.sort(key=_rank)
+            for pkg in _top_packages(code):
+                init = next((b / pkg / "__init__.py" for b in (code, code / "src") if (b / pkg / "__init__.py").exists()), None)
+                if init and "import *" in init.read_text(encoding="utf-8", errors="replace"):
+                    sigs.insert(0, f"(`from {pkg} import <name>` works for every public function of {pkg} below)")
             tmpl = re.sub(r'^""".*?"""\s*', "", tmpl, flags=re.S)   # the docstring only costs tokens
+            # numpy arrays in a result broke the template's default=float (numpy 2 refuses float() of an array):
+            # every check of ppi_py failed in emit() on 21 Nov 2026. The prompt's copy converts them to lists.
+            tmpl = tmpl.replace("default=float", 'default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)')
             base = [{"role": "user", "content":
                      "Write ONE short Python check script for these ledger claims, following the template: import the "
                      "authors' functions from source/code (already on sys.path), never copy them; at most 3 checks and "
@@ -1118,7 +1182,8 @@ class Runner(threading.Thread):
                      "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
                      "below say: an argument typed np.ndarray is a numpy array of the right shape (a mean vector "
                      "np.zeros(d), a covariance np.eye(d)), never a plain number. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
-                     + "\n\n# Functions in the code (-> what each returns)\n" + "\n".join(sigs)[:4600] + "\n\n# Template\n" + tmpl[:1600]}]
+                     + "\n\n# Functions in the code (each line starts with the module: `from <module> import <name>`; "
+                     "-> what each returns)\n" + "\n".join(sigs)[:4600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out, best = base, "", None
             self.step("extract", "checks", f"writing a check script for {len(central)} central claims that calls "
                       "the authors' functions", 0, 1)
@@ -1161,6 +1226,9 @@ class Runner(threading.Thread):
                           if len(crashed) > 1 and len({c.split('"error"')[-1][:80] for c in crashed}) == 1 else "")) \
                     if lines else \
                     ("Running it printed no check lines. Output:\n" + out[-1200:])
+                hint = [f"{nm} is defined in module {where[nm]}." for nm in
+                        dict.fromkeys(re.findall(r"cannot import name '(\w+)'", out + "\n".join(crashed))) if nm in where]
+                why += ("\n" + " ".join(hint)) if hint else ""
                 msgs = base + [{"role": "assistant", "content": "```python\n" + script[:2500] + "\n```"},
                                {"role": "user", "content": why + "\n\nFix the calls (read the function signatures "
                                                            "above). Reply with the whole script in one ```python block."}]
@@ -1197,6 +1265,52 @@ class Runner(threading.Thread):
                           "text": ("supports " + ", ".join(r["claims"])) if r["claims"] else ""}
                          for k, r in res.items()])
         return f"{sum(r['pass'] for r in res.values())}/{len(res)} checks passed"
+
+    def _prepare_deps(self, code: Path) -> list[str]:
+        """Make the authors' package importable for the checks. Dependencies the code declares (requirements,
+        setup.py, pyproject) that this Python lacks are installed into workspaces/_deps/<hash>, shared by projects
+        and used only by the check scripts. Only prebuilt wheels are installed, so no package code runs at install
+        time; very large frameworks are not installed. Returns the modules still missing, if the import fails."""
+        pkgs = _top_packages(code)
+        if not pkgs:
+            return []
+        missing = [d for d in _declared_deps(code) if not _importable(_dist_module(d))]
+        heavy = [d for d in missing if _dist_module(d) in HEAVY_DEPS]
+        todo = [d for d in missing if d not in heavy]
+        deps_dir = None
+        if todo:
+            deps_dir = WORKSPACES / "_deps" / hashlib.sha256(" ".join(sorted(todo)).encode()).hexdigest()[:10]
+            if not (deps_dir / ".done").exists():
+                self.step("extract", "checks", f"installing what the authors' code needs: {', '.join(todo)}", 0, 1)
+                deps_dir.mkdir(parents=True, exist_ok=True)
+                cons = deps_dir / "constraints.txt"
+                frz = subprocess.run([sys.executable, "-m", "pip", "freeze", "--disable-pip-version-check"],
+                                     capture_output=True, text=True, timeout=120)
+                cons.write_text("\n".join(ln for ln in frz.stdout.splitlines() if "==" in ln) + "\n", encoding="utf-8")
+                r = subprocess.run([sys.executable, "-m", "pip", "install", "--target", str(deps_dir),
+                                    "--only-binary=:all:", "--disable-pip-version-check", "--no-input", "--quiet",
+                                    "-c", str(cons), *todo], capture_output=True, text=True, timeout=900)
+                if r.returncode == 0:
+                    _prune_duplicates(deps_dir)
+                    (deps_dir / ".done").write_text(now(), encoding="utf-8")
+                    self.log("info", f"installed for the checks: {', '.join(todo)} (in workspaces/_deps)")
+                else:
+                    self.log("warn", f"could not install {', '.join(todo)}: {(r.stderr or r.stdout).strip()[-300:]}")
+            (self.p.root / ".deps_path").write_text(str(deps_dir), encoding="utf-8")
+        # does the package import now? (same environment as the check scripts)
+        env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+            [str(code)] + ([str(code / "src")] if (code / "src").is_dir() else [])
+            + ([str(deps_dir)] if deps_dir and (deps_dir / ".done").exists() else [])))
+        for k in [n for n in env if n.startswith("GROQ_API_KEY")]:
+            env.pop(k)
+        miss = []
+        for pkg in pkgs[:3]:
+            r = subprocess.run([sys.executable, "-c", f"import {pkg}"], cwd=self.p.root, env=env, capture_output=True,
+                               text=True, timeout=180)
+            m = re.search(r"No module named '([\w.]+)'", r.stderr or "")
+            if m and m.group(1).split(".")[0] not in pkgs:
+                miss.append(m.group(1).split(".")[0])
+        return sorted(set(miss))
 
     def _lean_fix(self, box, v: str, probs: list[str]):
         """Lean fix round: MEASURED/DERIVED without a passing check fall back to ASSERTED; anything the validator
@@ -1246,6 +1360,7 @@ class Runner(threading.Thread):
         asm = "; ".join(f"{a.get('id')}: {str(a.get('text'))[:80]}" for a in (L.get("assumptions") or []))[:1400]
         checks = self._checks_digest(1500)
         groups = [claims[i:i + 6] for i in range(0, len(claims), 6)]
+        failed = 0
         for gi, grp in enumerate(groups):
             if gi in prog["done"]:
                 continue
@@ -1263,6 +1378,12 @@ class Runner(threading.Thread):
                        + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 500)[:3000])
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                       label="challenge")
+                if got.get("_failed"):
+                    failed += 1
+                    self.step("challenge", "attack", f"group {gi + 1}/{len(groups)} not attacked: {got['_failed']}; "
+                              "running Attack again finishes it", gi + 1, len(groups),
+                              challenges=len(prog["new_challenges"]), verified=len(prog["verified_ok"]))
+                    continue
                 seen = {c["id"] for c in prog["new_challenges"]}
                 n_before = len(prog["new_challenges"])
                 for c in (got.get("new_challenges") or [])[:2]:
@@ -1294,7 +1415,10 @@ class Runner(threading.Thread):
         out = {k: prog[k] for k in ("new_challenges", "missed_items", "verified_ok")}
         out["disputed_resolutions"], out["author_question_audit"] = [], []
         (self.p.k / "adversary-round1.json").write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
-        return f"lean adversary over {len(groups)} claim groups"
+        if failed:
+            self.log("warn", f"Attack: {failed} of {len(groups)} claim groups got no usable reply (usually today's "
+                             "budget on the larger models is used up). Run Attack again later to finish them.")
+        return f"lean adversary over {len(groups)} claim groups" + (f", {failed} not attacked" if failed else "")
 
     def _lean_adjudicate(self, box) -> str:
         """Lean adjudication, driven by the harness: one call per group of challenges (with the target claims and
@@ -1307,7 +1431,7 @@ class Runner(threading.Thread):
         prog = json.loads(prog_f.read_text()) if prog_f.exists() else {"done": [], "missed": False}
         chs = d.get("new_challenges") or []
         groups = [chs[i:i + 4] for i in range(0, len(chs), 4)]
-        kept = 0
+        kept = failed = 0
         for gi, grp in enumerate(groups):
             if gi in prog["done"]:
                 continue
@@ -1331,6 +1455,11 @@ class Runner(threading.Thread):
                 before = self._items()
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                       label="adjudicate")
+                if got.get("_failed"):
+                    failed += 1
+                    self.step("adjudicate", "settle", f"group {gi + 1}/{len(groups)} not settled: {got['_failed']}; "
+                              "running Settle again finishes it", gi + 1, len(groups))
+                    continue
                 known_q = {q.get("id") for q in (L.get("author_questions") or []) + [x for x in got.get("author_questions") or []
                                                                                       if isinstance(x, dict)]}
                 got["challenges"] = _settle_fill(grp, got.get("challenges"), known_q)
@@ -1364,7 +1493,8 @@ class Runner(threading.Thread):
             kept += self._merge(box, got, ("assumptions", "claims"), "adjudicate")
             prog["missed"] = True
             prog_f.write_text(json.dumps(prog))
-        return f"lean adjudication: {len(chs)} challenges in {len(groups)} groups, {kept} items written"
+        return (f"lean adjudication: {len(chs)} challenges in {len(groups)} groups, {kept} items written"
+                + (f", {failed} groups not settled" if failed else ""))
 
     def _transfer_pass(self):
         """Fill the ledger's transfer_card from the ledger itself: one bounded call that sees the claims, the
@@ -2244,6 +2374,118 @@ def _compact_claims(claims: list[dict]) -> str:
     return "\n".join(out)
 
 
+CODE_PARTS_MAX = 16
+SUPPORT_DIRS = {"tests", "test", "testing", "docs", "doc", ".github", "benchmarks", "build", "dist"}
+SUPPORT_NAMES = {"setup.py", "conftest.py", "conf.py", "noxfile.py", "versioneer.py", "_version.py"}
+HEAVY_DEPS = {"torch", "tensorflow", "jax", "jaxlib", "mxnet", "cupy", "paddle"}
+DIST_MODULE = {"scikit-learn": "sklearn", "sklearn": "sklearn", "scikit-image": "skimage", "opencv-python": "cv2",
+               "opencv-python-headless": "cv2", "pillow": "PIL", "pyyaml": "yaml", "beautifulsoup4": "bs4",
+               "python-dateutil": "dateutil", "tensorflow-cpu": "tensorflow", "pytorch": "torch", "attrs": "attr",
+               "protobuf": "google.protobuf", "msgpack-python": "msgpack", "pytables": "tables", "tables": "tables"}
+
+
+def _support(rel: str) -> bool:
+    """Tests, docs and packaging: not the method, so the code pass leaves them out."""
+    parts = rel.split("/")
+    name = parts[-1].lower()
+    return (any(x.lower() in SUPPORT_DIRS for x in parts[:-1]) or name in SUPPORT_NAMES
+            or name.startswith("test_") or name.endswith("_test.py"))
+
+
+def _module_name(code: Path, fp: Path) -> str:
+    """The import path of a file, as the check script must write it (src/ layouts drop the src)."""
+    parts = list(fp.relative_to(code).with_suffix("").parts)
+    if parts and parts[0] == "src" and (code / "src").is_dir() and not (code / "src" / "__init__.py").exists():
+        parts = parts[1:]
+    if parts and parts[-1] == "__init__":
+        parts = parts[:-1]
+    return ".".join(parts) or fp.stem
+
+
+def _top_packages(code: Path) -> list[str]:
+    """Top-level packages of the code (folders with __init__.py at the root or under src/), tests left out."""
+    out = []
+    for base in [code] + ([code / "src"] if (code / "src").is_dir() else []):
+        for d in sorted(base.iterdir()):
+            if d.is_dir() and (d / "__init__.py").exists() and d.name.lower() not in SUPPORT_DIRS:
+                out.append(d.name)
+    return out
+
+
+def _declared_deps(code: Path) -> list[str]:
+    """Distribution names from requirements*.txt, setup.py install_requires and pyproject dependencies."""
+    names = []
+    for f in sorted(code.glob("requirements*.txt")):
+        names += [ln for ln in f.read_text(encoding="utf-8", errors="replace").splitlines()]
+    sp = code / "setup.py"
+    if sp.exists():
+        m = re.search(r"install_requires\s*=\s*\[(.*?)\]", sp.read_text(encoding="utf-8", errors="replace"), re.S)
+        if m:
+            names += re.findall(r"['\"]([^'\"]+)['\"]", m.group(1))
+    pp = code / "pyproject.toml"
+    if pp.exists():
+        try:
+            import tomllib
+            proj = tomllib.loads(pp.read_text(encoding="utf-8", errors="replace")).get("project") or {}
+            names += list(proj.get("dependencies") or [])
+        except Exception:  # noqa: BLE001
+            pass
+    out = []
+    for n in names:
+        n = n.strip()
+        m = re.match(r"([A-Za-z0-9][A-Za-z0-9_.\-]*)", n)
+        if not n or n.startswith(("#", "-")) or not m:
+            continue
+        d = m.group(1).lower()
+        if d not in out and d not in ("python", "pip", "setuptools", "wheel"):
+            out.append(d)
+    return out
+
+
+def _prune_duplicates(deps_dir: Path):
+    """pip --target also copies dependencies this Python already has (numpy, scipy, pandas: about 200 MB). The
+    constraints pin the same versions, so those copies are identical: delete them, by each one's RECORD."""
+    from importlib import metadata
+    for di in deps_dir.glob("*.dist-info"):
+        try:
+            meta = metadata.Distribution.at(di)
+            name, ver = meta.metadata["Name"], meta.version
+            if metadata.version(name) != ver:
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        rec = di / "RECORD"
+        files = [ln.split(",")[0] for ln in rec.read_text(encoding="utf-8").splitlines()] if rec.exists() else []
+        for rel in files:
+            f = (deps_dir / rel).resolve()
+            if deps_dir.resolve() in f.parents and f.is_file():
+                f.unlink()
+        for d in sorted({(deps_dir / rel).parent for rel in files}, key=lambda x: -len(x.parts)):
+            try:
+                if d.resolve() != deps_dir.resolve() and deps_dir.resolve() in d.resolve().parents:
+                    d.rmdir()
+            except OSError:
+                pass
+        shutil.rmtree(di, ignore_errors=True)
+    for d in sorted((x for x in deps_dir.rglob("*") if x.is_dir()), key=lambda x: -len(x.parts)):
+        try:
+            d.rmdir()                                          # only succeeds on folders left empty
+        except OSError:
+            pass
+
+
+def _dist_module(dist: str) -> str:
+    return DIST_MODULE.get(dist, dist.replace("-", "_"))
+
+
+def _importable(mod: str) -> bool:
+    import importlib.util
+    try:
+        return importlib.util.find_spec(mod) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 def _plotting(f: Path) -> bool:
     """A file that only draws figures: by name, or by mostly plotting calls."""
     n = f.name.lower()
@@ -2479,7 +2721,8 @@ def estimate_run(p: Project, stages: list[str], options: dict, lean: bool = True
     code = p.root / "source" / "code"
     code_chars = sum(f.stat().st_size for f in code.rglob("*.py")) if code.exists() else 0
     n_code = len(list(code.rglob("*.py"))) if code.exists() else 0
-    read_chars = sum(f.stat().st_size for f in code.rglob("*.py") if not _plotting(f)) if code.exists() else 0
+    read_chars = sum(f.stat().st_size for f in code.rglob("*.py")
+                     if not _plotting(f) and not _support(f.relative_to(code).as_posix())) if code.exists() else 0
     n_parts = len(paper_parts(src.read_text(encoding="utf-8", errors="replace"))) if src.exists() else chars // 6700 + 1
     n = int(options.get("n_questions") or 10)
     arms = len(options.get("arms") or ["closed", "summary", "ledger"])
@@ -2489,11 +2732,12 @@ def estimate_run(p: Project, stages: list[str], options: dict, lean: bool = True
             L = yaml.safe_load((p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
         except yaml.YAMLError:
             L = {}
-    claims = len(L.get("claims") or []) or max(20, chars // 1500)
+    claims = len(L.get("claims") or []) or min(60, max(20, chars // 1500))
     est = {
         # per-call costs measured on 21 Nov 2026 (target-aware paper, 77K characters, 6 code files): read and
         # check about 3.6K a call, attack 2.4K a group, settle 3.5K a group, the transfer card 3.5K
-        "extract": int((n_parts + read_chars / 6000 + 3) * 3600) if read_chars else int((n_parts + 1) * 3600),
+        "extract": int((n_parts + min(read_chars / 6000, CODE_PARTS_MAX) + 3) * 3600) if read_chars
+        else int((n_parts + 1) * 3600),
         "challenge": int(-(-claims // 6) * 2400),
         "adjudicate": int((-(-claims // 6) * 2 / 4 + 1) * 3500),
         "render": 3500,
