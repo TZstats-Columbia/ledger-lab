@@ -508,7 +508,13 @@ function startEvents() {
   ES.addEventListener("tick", (e) => {
     const d = JSON.parse(e.data);
     if (wasRunning !== d.running) { scheduleQuota(d.running); renderQuota(); }
-    if (wasRunning !== null && wasRunning !== d.running) { refresh(); loadProjects(); }
+    if (wasRunning !== null && wasRunning !== d.running) {
+      refresh().then(() => {
+        // the test questions are ready: open them, since the next step is the student's review
+        if (wasRunning === false && STATE?.has?.["eval/questions.json"] && !STATE.questions_locked && !STATE.has["eval/report.json"]) showTab("eval");
+      });
+      loadProjects();
+    }
     if (d.running) refreshCost();
     $("#now").hidden = !d.running;
     if ($("#replayCtl")) $("#replayCtl").hidden = true;
@@ -821,7 +827,7 @@ async function tabEval() {
   if (STATE.has["eval/report.json"]) return renderReport(el);
   if (!STATE.has["eval/questions.json"]) {
     el.innerHTML = `<div class="empty"><p><b>Optional: test whether the ledger helps</b> (Study 1 of the paper)</p>
-      <p>An independent agent that never sees the ledger writes 10 questions with gold answers. You check the gold answers and lock them. Then each arm answers from its own material only: <i>closed book</i>, an <i>unverified summary</i> and the <i>ledger</i>. A blind grader scores every answer 0–2 and flags overclaims. On one free key this needs about 250K more tokens, so it usually runs on a second day or a second key.</p>
+      <p>An independent agent that never sees the ledger writes 10 questions with gold answers. You check the gold answers and lock them. Then each arm answers from its own material only: <i>closed book</i>, an <i>unverified summary</i> and the <i>ledger</i>. A blind grader scores every answer 0–2 and flags overclaims. It needs about 160K more tokens: on one free key a build and the test fit in the same day.</p>
       <button class="primary" id="goQ" ${STATE.health ? "" : "disabled"}>Write the test</button></div>`;
     $("#goQ").onclick = () => run(["questions"]);
     return;

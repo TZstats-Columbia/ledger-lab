@@ -20,7 +20,7 @@ pip install -r requirements.txt
 python lab/app.py                                      # open http://127.0.0.1:8000
 ```
 
-**A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). A second key from another Groq organisation doubles the daily budget: paste both, separated by a comma. The team's guide to keys and credits: `docs/GROQ.md` in [executable-paper](https://github.com/TZstats-Columbia/executable-paper).
+**A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). A second key from another Groq organisation doubles the daily budget: paste both, separated by a comma.
 
 ## What you do
 
@@ -78,11 +78,12 @@ Free plan, per model (measured from Groq's headers on 13 November 2026): gpt-oss
 - **Model output is normalized before validation.** Small models get the shape right and the details wrong: a claim kind from the assumptions list, a status in the wrong case, evidence as a bare string or with `ref: ""`, `qualifier: null`, an id with spaces, a `depends_on` id that does not exist. `ledger_upsert` fixes all of that from the schema (`lab/tools.py`, `normalize_item`), so a part needs no repair call and loses no item. The validator still has the last word.
 - **No internal error can stop a stage.** Each part of the paper, part of the code, attack group and settle group runs under a guard: an error is written to `logs/crash.txt`, the ledger is put back as it was before that unit, the unit is marked done and the run goes on. The page says so in the feed.
 - **A daily limit is remembered** across restarts of the app (`workspaces/_quota.json`), and a request Groq calls too large is retried with less context instead of failing the step.
+- **Fewer tokens for the same reading** (21 November 2026: 192K to about 135K tokens, 10.4 to 6.4 minutes on one key). The reference list is skipped (proofs after it are still read), paper and code go in larger parts, plotting-only files are left out of the code pass, and each call carries a short instruction card instead of the whole agent card. Attack calls send claims as compact records, and the router uses qwen whenever its reply cap still covers its usual reply. The check script sees full signatures, return values and result-class fields, so it calls the authors' functions with the right arguments.
 - **No step can loop.** Every lean step is a fixed number of calls set by the paper's and the code's size, so the plan line is close to what a run spends, and nothing re-reads. (The agent loop that the full harness uses also has a read guard now: it tracks what was read, refuses re-reads of the same pages, makes an agent save before reading on, and refuses a whole-file rewrite of `ledger.yaml` that would drop items.)
 
 The sidebar shows **today's budget** per model, summed over your keys: tokens used and left, requests left, and this minute's room. Daily tokens are counted by Ledger Lab itself (Groq sends no daily-token header), so use of the same key elsewhere is not included.
 
-Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 175K tokens and 10 minutes on one key, well inside one key's day (about 570K across three models). The optional test is another 200K-250K. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
+Rough sizes: see the plan line at the start of each run. On a 20-page paper the build is about 135K tokens: about 6 minutes on one key, faster with a second key from another Groq organisation (under 2 minutes with four). That is well inside one key's day (about 570K across three models). The optional test is another 160K or so. On the Developer plan it costs well under a dollar ($0.15 / $0.60 per million input / output tokens for gpt-oss-120b).
 
 ## Caveats
 

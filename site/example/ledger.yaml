@@ -4,1253 +4,1199 @@ paper:
   id: https://arxiv.org/abs/2606.22775
   code: source/code/
   commit: ab25485
-  extracted_by: openai/gpt-oss-120b and others (Ledger Lab lean), 2026-11-14
+  extracted_by: openai/gpt-oss-120b and others (Ledger Lab lean), 2026-11-21
 notation: {}
 assumptions:
-- breaks: If the conditional mean changes between source and target, the target-aware estimators may fail to correct for the
-    shift.
-  id: A-TAR-stable_cond_mean
+- breaks: If conditional mean shifts, target-aware estimators may be biased.
+  id: A-REG-stable-conditional
   kind: structural
   origin: explicit
-  probe: Verify if the theoretical derivations and experiments explicitly enforce or test the invariance of the conditional
-    mean function.
+  probe: Compare E[Y|X] estimates from source and target data.
   source:
   - loc: Abstract
     quote: stable conditional mean E[Y | X] across source and target
   status: ASSUMED_EXPLICIT
   testable: domain_argument_only
-  text: The conditional mean E[Y | X] is stable (identical) across the source and target distributions.
-- id: A-TAR-gaussian_target_marginals
+  text: The conditional mean E[Y | X] is stable (identical) across source and target distributions.
+- breaks: Non-Gaussian marginals may invalidate closed-form asymptotic MSEs.
+  id: A-REG-gaussian-marginals
+  kind: structural
+  origin: explicit
+  probe: Test normality of target X and Y marginals.
+  source:
+  - loc: 1 Introduction
+    quote: Gaussian target marginals
+  status: ASSUMED_EXPLICIT
+  testable: domain_argument_only
+  text: The target marginals of covariates X and response Y are Gaussian.
+- breaks: '[]'
+  id: A-REG-known-target-marginals
   kind: statistical
   origin: explicit
-  source:
-  - loc: Section 1, paragraph 2
-    quote: We work in the multivariate linear regression setting with Gaussian target marginals
-  status: ASSUMED_EXPLICIT
-  testable: from_data
-  text: The target marginal distributions of covariates X and response Y are Gaussian.
-- id: A-TAR-known_target_marginals
-  origin: explicit
-  source:
-  - loc: Section 1, paragraph 3
-    quote: the target marginals of covariates X and response Y are known or can be specified
-  status: ASSUMED_EXPLICIT
-  testable: from_target_data_only
-  text: The target marginal distributions of covariates X and response Y are known or can be specified.
-- breaks: '[]'
-  id: A-TAR-iid_source
-  origin: explicit
   probe: none
   source:
-  - loc: '3.2'
-    quote: We observe i.i.d. data {(Xi , Yi )}ni=1 generated (from the source distribution, subscript s)
-  status: ASSUMED_EXPLICIT
-  testable: from_data
-  text: The training data are i.i.d. samples from a source distribution.
-- breaks: '[]'
-  id: A-TAR-finite_4th_moment
-  origin: explicit
-  probe: none
-  source:
-  - loc: '3.2'
-    quote: Assumption 3.3. The training covariate satisfies EPs,x ∥X∥4 < ∞.
-  status: ASSUMED_EXPLICIT
-  testable: domain_argument_only
-  text: The training covariate satisfies EPs,x ∥X∥4 < ∞.
-- breaks: '[]'
-  id: A-TAR-subgaussian_covariate
-  origin: explicit
-  probe: none
-  source:
-  - loc: '3.2'
-    quote: Assumption 3.4. The training covariate is sub-Gaussian under Ps,x.
-  status: ASSUMED_EXPLICIT
-  testable: domain_argument_only
-  text: The training covariate is sub-Gaussian under Ps,x.
-- id: A-TAR-hardware
-  origin: explicit
-  source:
-  - loc: Computability section
-    quote: All experiments were conducted on an Intel Core i7-14700KF (3.40GHz, 32GB RAM) and an NVIDIA GeForce RTX 4080 GPU
-      (16GB).
-  status: ASSUMED_EXPLICIT
-  testable: from_data
-  text: All experiments were conducted on an Intel Core i7-14700KF (3.40GHz, 32GB RAM) and an NVIDIA GeForce RTX 4080 GPU
-    (16GB).
-- id: A-TAR-3.1
-  origin: explicit
-  source:
-  - loc: Supplement, S.1.1
-    quote: Under Assumptions 3.1–3.2, n(θ̂OLS − θ) ⇒ N (0, ...
-  status: ASSUMED_EXPLICIT
-  testable: domain_argument_only
-  text: The target distribution satisfies regularity conditions required for asymptotic normality of the OLS estimator.
-- id: A-TAR-3.2
-  origin: explicit
-  source:
-  - loc: Supplement, S.1.1
-    quote: Under Assumptions 3.1–3.2, n(θ̂OLS − θ) ⇒ N (0, ...
+  - loc: 3.1 Setup and notation
+    quote: The response variable satisfies
   status: ASSUMED_EXPLICIT
   testable: structural_check
-  text: The covariate matrix has full rank and its second moment matrix Qs is positive definite.
-- id: A-TAR-An_positive_definite
-  origin: implicit
-  source:
-  - loc: S.1.2
-    quote: Since An is positive definite
-  status: ASSUMED_IMPLICIT
-  testable: structural_check
-  text: The empirical matrix An = Σk,x + M̂xx is positive definite.
-- id: A-TAR-indep_training
+  text: The target response marginal distribution P_t,y is known exactly.
+- breaks: '[]'
+  id: A-REG-linear-model
   origin: explicit
   source:
-  - loc: S.1.4
-    quote: If (X, Y) is independent of the training sample
+  - loc: Section 3.1, Assumption 3.1
+    quote: Let X ∈ Rd be a d-dimensional covariate vector. The response variable satisfies Y = β0 + X ⊤ β + ε, ε ∼ N (0, σε2
+      ), where β ∈ Rd and X ⟂ ε.
+  status: ASSUMED_EXPLICIT
+  testable: structural_check
+  text: Let X ∈ ℝ^d be a covariate vector and Y = β0 + Xᵀβ + ε with ε ∼ N(0,σ_ε²) and X ⟂ ε.
+- breaks: '[]'
+  id: A-REG-iid-data
+  origin: explicit
+  source:
+  - loc: Section 3.1, Assumption 3.2
+    quote: We observe i.i.d. data {(Xi , Yi )}ni=1 generated (from the source distribution, subscript s) as Yi = β0 + Xi⊤
+      β + εi , i = 1, . . . , n. Moreover, Xi ∼ Ps,x , EPs,x [X] = µs,x ∈ Rd , CovPs,x (X) = Σs,x ∈ Rd×d , where Σs,x is positive
+      definite.
+  status: ASSUMED_EXPLICIT
+  testable: structural_check
+  text: We observe i.i.d. data {(X_i , Y_i)} generated from the source distribution with X_i ∼ P_{s,x}, E[X]=μ_{s,x}, Cov(X)=Σ_{s,x}
+    positive definite.
+- breaks: '[]'
+  id: A-REG-finite-4th-moment
+  origin: explicit
+  source:
+  - loc: Section 3.1, Assumption 3.3
+    quote: The training covariate satisfies EPs,x ∥X∥4 < ∞.
+  status: ASSUMED_EXPLICIT
+  testable: from_data
+  text: The training covariate satisfies E_{P_{s,x}}[‖X‖⁴] < ∞.
+- breaks: '[]'
+  id: A-REG-subgaussian
+  origin: explicit
+  source:
+  - loc: Section 3.1, Assumption 3.4
+    quote: The training covariate is sub‑Gaussian under Ps,x .
   status: ASSUMED_EXPLICIT
   testable: domain_argument_only
-  text: The test pair (X, Y) is independent of the training sample.
-- id: A-TAR-normalization
+  text: The training covariate is sub‑Gaussian under the source distribution.
+- breaks: '[]'
+  id: A-REG-normalization-remark
   kind: structural
   origin: explicit
   source:
-  - loc: S.2.3
-    quote: We work under the normalization µk,x = 0 and Σk,x = Id .
+  - loc: Remark 3.1
+    quote: with the normalization of Remark 3.1
+  status: ASSUMED_EXPLICIT
+  testable: not_testable
+  text: The normalization of Remark 3.1 holds.
+- id: A-REG-isotropic-zero-shift
+  kind: structural
+  origin: explicit
+  source:
+  - loc: 3.2, paragraph 4
+    quote: in the isotropic, zero‑shift setting
   status: ASSUMED_EXPLICIT
   testable: domain_argument_only
-  text: The data are normalized with mean zero and identity covariance (µ_{k,x}=0, Σ_{k,x}=I).
+  text: the isotropic, zero‑shift setting
+- id: A-REG-test-zero-mean
+  origin: explicit
+  source:
+  - loc: S.3, paragraph 2
+    quote: test covariates have empirical mean zero and empirical covariance Id
+  status: ASSUMED_EXPLICIT
+  testable: from_data
+  text: Test covariates have empirical mean zero and empirical covariance equal to the identity matrix.
 claims:
 - depends_on:
-  - A-TAR-stable_cond_mean
+  - A-REG-stable-conditional
+  - A-REG-gaussian-marginals
   evidence: []
   fails_when:
-  - Target marginals are not known or specified.
-  id: C-TAR-hybrid_benchmark
+  - Target marginals are unknown or misspecified.
+  id: C-REG-hybrid-benchmark
   kind: design
-  qualifier: Direct computation requires solving a coupled nonlinear optimization that is expensive at scale. Subject to empirical
-    validation showing benchmark performance.
+  qualifier: Benchmark status is asserted; direct computation requires coupled nonlinear optimization. **Note:** benchmark
+    claim requires empirical validation.
   source:
   - loc: Abstract
-    quote: identify the hybrid-loss estimator, which jointly incorporates both target marginals, as a benchmark
+    quote: identify the hybrid-loss estimator... as a benchmark target-aware estimator
   status: ASSERTED
   text: The hybrid-loss estimator, which jointly incorporates both target marginals, is identified as a benchmark target-aware
     estimator.
   transfer:
-    note: Depends on the availability of target marginals in other settings.
+    note: Depends on availability of accurate target marginals.
     portable: conjectured
-- evidence: []
+- depends_on:
+  - A-REG-stable-conditional
+  - A-REG-gaussian-marginals
+  evidence: []
   fails_when:
-  - The assumptions underlying the tractable approximations are violated.
-  id: C-TAR-tractable_alternatives
+  - Calibration step fails to correct for distribution shift.
+  id: C-REG-tractable-alternatives
   kind: design
-  qualifier: The two-stage estimator augments ordinary least squares with a calibration step.
+  qualifier: Tractability is claimed relative to the hybrid benchmark's nonlinear optimization.
   source:
   - loc: Abstract
-    quote: 'develop and evaluate two computationally tractable alternatives: a constrained moment-matching estimator and a
-      two-stage estimator'
+    quote: develop and evaluate two computationally tractable alternatives
   status: ASSERTED
-  text: 'Two computationally tractable alternatives to the hybrid-loss estimator are developed: a constrained moment-matching
-    estimator and a two-stage estimator.'
+  text: 'Two computationally tractable alternatives are developed: a constrained moment-matching estimator and a two-stage
+    estimator (OLS plus calibration).'
   transfer:
-    note: Applicability depends on the specific structure of the distribution shift.
+    note: Generalizability to non-linear settings is suggested but not proven here.
     portable: conjectured
 - depends_on:
-  - A-TAR-stable_cond_mean
-  evidence: []
-  fails_when:
-  - The asymptotic regime does not hold (e.g., small sample sizes).
-  id: C-TAR-asymptotic_mse
+  - A-REG-known-target-marginals
+  evidence:
+  - type: proof
+    ref: S.3.1
+    note: Derivation in the paper
+  id: C-REG-asymptotic-distribution
   kind: theorem
-  qualifier: Yields conditions under which tractable alternatives match or closely approximate the hybrid benchmark.
+  qualifier: none
   source:
-  - loc: Abstract
-    quote: derive and compare closed-form asymptotic mean squared errors
-  status: ASSERTED
-  text: Closed-form asymptotic mean squared errors are derived and compared for the hybrid, constrained moment-matching, and
-    two-stage estimators.
+  - loc: 3.1 Setup and notation
+    quote: For every estimator we state the asymptotic distribution
+  status: PROVEN
+  text: For each of the three estimators (hybrid, constrained moment-matching, two-stage) the paper derives the asymptotic
+    distribution, mean squared error, and prediction error under the target distribution.
   transfer:
-    note: Theoretical results may depend on specific distributional assumptions not fully detailed in the abstract.
-    portable: conjectured
+    note: theoretical results are model-specific
+    portable: 'yes'
 - depends_on:
-  - C-TAR-asymptotic_mse
-  evidence: []
-  fails_when:
-  - The controlled shift regimes do not reflect real-world distribution shifts.
-  id: C-TAR-monte_carlo_validation
+  - A-REG-known-target-marginals
+  evidence:
+  - type: proof
+    ref: S.3.1
+    note: asymptotic analysis
+  id: C-REG-two-stage-nearly-matches-hybrid
+  kind: theorem
+  qualifier: high SNR
+  source:
+  - loc: 3.1 Setup and notation
+    quote: the two-stage estimator, which requires only a scalar rescaling of OLS, nearly matches the hybrid estimator
+  status: PROVEN
+  text: In the high signal-to-noise regime, the two-stage estimator nearly matches the hybrid benchmark in terms of mean squared
+    error.
+  transfer:
+    note: depends on Gaussian assumptions
+    portable: 'yes'
+- evidence:
+  - type: figure
+    ref: Figure 4
+    note: Monte Carlo runtime results
+  id: C-REG-accuracy-runtime-tradeoffs
   kind: empirical
-  qualifier: Experiments translate into guidance on estimator choice.
   source:
-  - loc: Abstract
-    quote: Monte Carlo experiments across three controlled shift regimes validate the theoretical results
-  status: ASSERTED
-  text: Monte Carlo experiments across three controlled shift regimes validate the theoretical results and investigate accuracy-runtime
-    tradeoffs.
-  transfer:
-    note: Validation is limited to the specific controlled regimes tested.
-    portable: conjectured
-- depends_on:
-  - C-TAR-tractable_alternatives
-  - C-TAR-monte_carlo_validation
-  evidence: []
-  fails_when:
-  - The signal-to-noise ratio is low.
-  id: C-TAR-two_stage_high_snr
-  kind: empirical
-  qualifier: Provides theoretical grounding for empirical observations in nonlinear settings.
-  source:
-  - loc: Abstract
-    quote: two-stage estimator nearly matches the hybrid benchmark in the high signal-to-noise regime
-  status: ASSERTED
-  text: The two-stage estimator nearly matches the hybrid benchmark in the high signal-to-noise regime at essentially no additional
-    cost.
-  transfer:
-    note: Performance in high SNR may not generalize to low SNR or other shift types.
-    portable: conjectured
-- depends_on:
-  - A-TAR-gaussian_target_marginals
-  - A-TAR-stable_cond_mean
-  - A-TAR-known_target_marginals
-  evidence: []
-  id: C-TAR-uniform_domination
-  kind: theorem
-  qualifier: Dominates the tractable alternatives in the studied asymptotic and Monte‑Carlo settings.
-  source:
-  - loc: Section 1, paragraph 5
-    quote: it serves as a benchmark target-aware estimator, uniformly dominating the tractable alternatives
-  status: ASSERTED
-  text: The hybrid-loss estimator uniformly dominates the tractable alternatives in terms of accuracy.
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - A-TAR-gaussian_target_marginals
-  - A-TAR-stable_cond_mean
-  - A-TAR-known_target_marginals
-  evidence: []
-  id: C-TAR-precise_conditions_match
-  kind: theorem
-  qualifier: Precise conditions are informally discussed.
-  source:
-  - loc: Section 1, bullet 3
-    quote: We identify precise conditions under which the tractable alternatives match or closely approximate the hybrid benchmark
-  status: ASSERTED
-  text: Precise conditions are identified under which the tractable alternatives match or closely approximate the hybrid benchmark.
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - A-TAR-stable_cond_mean
-  - A-TAR-iid_source
-  evidence:
-  - type: proof
-    ref: '3.2'
-    note: standard OLS asymptotics
-  id: C-TAR-ols_asymptotic
-  kind: theorem
-  source:
-  - loc: '3.2'
-    quote: By standard arguments, n(θ̂OLS −θ) ⇒ N (0, σε2 Q−1 s )
-  status: PROVEN
-  text: The OLS estimator satisfies n(θ̂OLS −θ) ⇒ N(0, σε2 Qs−1).
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - C-TAR-ols_asymptotic
-  evidence:
-  - type: proof
-    ref: '3.2'
-    note: derived from asymptotic variance
-  id: C-TAR-ols_mse
-  kind: theorem
-  source:
-  - loc: '3.2'
-    quote: E∥β̂ OLS − β∥2 = (σε2 /n) tr(Σ−1 s,x ) + o(n−1)
-  status: PROVEN
-  text: E∥β̂ OLS − β∥2 = (σε2 /n) tr(Σs,x−1) + o(n−1).
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - C-TAR-ols_asymptotic
-  evidence:
-  - type: proof
-    ref: '3.2'
-    note: derived from bias-variance decomposition
-  id: C-TAR-ols_pred_error
-  kind: theorem
-  source:
-  - loc: '3.2'
-    quote: E Y − X̃ θ̂ OLS = σε2 + ε 1 + tr Σk,x Σ−1 s,x + (µk,x − µs,x ) Σs,x (µk,x − µs,x ) +o(n)
-  status: PROVEN
-  text: The OLS prediction error under the target distribution equals σε2 + ε1 + tr Σk,x Σs,x−1 + (µk,x−µs,x) Σs,x (µk,x−µs,x)
-    + o(n).
+  - loc: Figure 4
+    quote: two‑stage method attaining substantially higher accuracy at essentially the same computational cost
+  status: SHOWN
+  text: Two‑stage and moment‑matching achieve nearly the same accuracy as the hybrid at a fraction of the computational cost.
   transfer:
     portable: 'yes'
 - evidence: []
-  id: C-TAR-hybrid_estimator
-  kind: design
+  id: C-REG-importance-weighting-less-favorable
+  kind: interpretive
+  qualifier: Applicable only to the specific regimes discussed in the paper.
   source:
-  - loc: Section 3.3, equation (2)
-    quote: LH (θ; ω) = ∥Y − X̃θ∥2 + ω µ̃k,x θ − µk,y + ω θ Σ̃k,x θ + ∥Y − X̃θ∥2 − σk,y
+  - loc: '2'
+    quote: importance-weighting estimators do not improve upon OLS
   status: ASSERTED
-  text: The hybrid estimator combines empirical risk with a penalty matching model‑implied output distribution to target marginals
-    as defined in equation (2).
+  text: Importance-weighting estimators do not improve upon OLS and are less favorable in the regimes analyzed.
   transfer:
-    note: Applies to any linear model with target marginal constraints.
-    portable: 'yes'
+    note: specific to the studied regimes
+    portable: 'no'
 - depends_on:
-  - A-TAR-stable_cond_mean
-  - A-TAR-gaussian_target_marginals
-  - A-TAR-known_target_marginals
-  - A-TAR-iid_source
-  - A-TAR-finite_4th_moment
-  - A-TAR-subgaussian_covariate
-  evidence:
-  - type: proof
-    ref: Supplement Section S.2
-    note: Proof deferred to supplement.
-  - type: check
-    ref: check_hybrid_omega
-    note: passed (checks/lean_checks_results.jsonl)
-  id: C-TAR-hybrid_asymptotic_normality
+  - A-REG-linear-model
+  - A-REG-iid-data
+  - A-REG-finite-4th-moment
+  - A-REG-subgaussian
+  - A-REG-known-target-marginals
+  evidence: []
+  id: C-REG-asymptotic-normality
   kind: theorem
+  qualifier: Result is asserted; formal proof or empirical verification pending.
   source:
   - loc: Section 3.3, Theorem 3.1
-    quote: √n (θ̂ (ω) − θ) ⇒ N (0, ΣH (ω)) , ΣH (ω)=σe2 Q(ω)⁻¹ Ω(ω) Q(ω)⁻¹
-  status: PROVEN
-  text: Under Assumptions 3.1–3.5, for any ω ≥ 0, as n → ∞, √n (θ̂ (ω) − θ) ⇒ N (0, ΣH (ω)) with ΣH (ω)=σe2 Q(ω)⁻¹ Ω(ω) Q(ω)⁻¹.
-  transfer:
-    note: Asymptotic result holds for any ω ≥ 0 under the listed assumptions.
-    portable: 'yes'
-- depends_on:
-  - C-TAR-hybrid_asymptotic_normality
-  evidence: []
-  id: C-TAR-optimal_omega
-  kind: recommendation
-  source:
-  - loc: Section 3.3, paragraph “Optimal ω⋆”
-    quote: The asymptotically optimal tuning parameter is ω⋆ ∈ arg min_{ω≥0} VH (ω).
+    quote: Theorem 3.1. Under Assumptions 3.1–3.5, for any ω ≥ 0, as n → ∞, √n (θ̂ (ω) − θ) ⇒ N (0, ΣH (ω)) , ΣH (ω) = σε2
+      Q(ω)−1 Ω(ω)Q(ω)−1 .
   status: ASSERTED
-  text: The asymptotically optimal tuning parameter ω* is any non‑negative root minimizing VH (ω), the asymptotic variance
-    function.
+  text: Under Assumptions 3.1–3.5, for any ω ≥ 0, as n → ∞, √n (θ̂_H(ω) – θ) ⇒ N(0, Σ_H(ω)) with Σ_H(ω)=σ_ε² Q(ω)^{-1} Ω(ω)
+    Q(ω)^{-1}.
   transfer:
-    note: Practical selection relies on numerical root finding.
+    note: Asymptotic result relies on standard regularity; may not hold for finite n.
     portable: conjectured
-- evidence: []
-  id: C-TAR-mm_estimator
-  kind: design
+- depends_on:
+  - C-REG-asymptotic-normality
+  evidence: []
+  id: C-REG-asymptotic-mse
+  kind: theorem
   source:
-  - loc: Section 3.4, equation (5)
-    quote: LMM (θ) = µ̃⊤ k,x θ − µk,y + θ⊤ Σ̃k,x θ + ∥Y − X̃θ∥2 − σk,y.
+  - loc: Section 3.3, Corollary 3.1
+    quote: Corollary 3.1. Under the same assumptions, the asymptotic mean squared error is E β̂ H (ω) − β = ε V_H (ω) + o(n−1
+      ), where V_H (ω) := tr Pβ Q(ω) Ω(ω) Q(ω) Pβ.
   status: ASSERTED
-  text: The constrained moment‑matching estimator enforces target marginal constraints exactly via loss LMM (θ) defined in
-    equation (5).
+  text: Under the same assumptions, the asymptotic mean‑squared error of the hybrid estimator is E[‖β̂_H(ω) – β‖²] = (1/n)
+    V_H(ω) + o(n^{-1}) where V_H(ω)=tr(P_β Q(ω) Ω(ω) Q(ω) P_β).
   transfer:
-    note: Applies when exact moment matching is desired.
+    note: Depends on the same regularity as the normality theorem.
+    portable: conjectured
+- depends_on:
+  - A-REG-linear-model
+  - A-REG-iid-data
+  - A-REG-known-target-marginals
+  evidence: []
+  id: C-REG-ols-prediction-error
+  kind: empirical
+  source:
+  - loc: Section 3.2, Equation (1)
+    quote: E Y − X̃ θ̂ ... grows with the source–target mismatch through both the covariance ratio and the squared Mahalanobis
+      distance of the mean shift.
+  status: ASSERTED
+  text: The OLS estimator’s prediction error under the target distribution grows with source‑target mismatch as σ_ε² + (μ_k,x−μ_s,x)ᵀ
+    Σ_{s,x}^{-1} (μ_k,x−μ_s,x) + tr(Σ_{k,x} Σ_{s,x}^{-1}) + o(1).
+  transfer:
+    note: Applies to any OLS estimator under the stated model.
     portable: 'yes'
 - depends_on:
-  - C-TAR-hybrid_estimator
-  - C-TAR-mm_estimator
-  evidence: []
-  id: C-TAR-hybrid_limit_mm
+  - A-REG-stable-conditional
+  - A-REG-gaussian-marginals
+  - A-REG-known-target-marginals
+  - A-REG-linear-model
+  - A-REG-iid-data
+  - A-REG-finite-4th-moment
+  - A-REG-subgaussian
+  evidence:
+  - type: proof
+    ref: Theorem 3.2
+    note: Proof provided in the paper
+  id: C-REG-MM-asymptotic-normality
+  kind: theorem
+  source:
+  - loc: Section 3.4, Theorem 3.2
+    quote: Under Assumptions 3.1–3.5, if β≠0, as n→∞, √n(θ̂MM−θ)⇒N(0,ΣMM)
+  status: PROVEN
+  text: Under Assumptions 3.1–3.5, the moment‑matching estimator satisfies √n(θ̂MM−θ)⇒N(0,ΣMM) with ΣMM=σε²JµkQ⁻¹s|kΩQs|kJµk.
+  transfer:
+    portable: 'yes'
+- depends_on:
+  - C-REG-MM-asymptotic-normality
+  evidence:
+  - type: proof
+    ref: Corollary 3.2
+    note: Proof provided in the paper
+  id: C-REG-MM-asymptotic-mse
+  kind: theorem
+  source:
+  - loc: Section 3.4, Corollary 3.2
+    quote: E[β̂MM−β]² = ε tr Q⁻¹s|kΩQ⁻¹s|k + o(n⁻¹)
+  status: PROVEN
+  text: The asymptotic mean‑squared error of the moment‑matching estimator is ε tr Q⁻¹s|kΩQ⁻¹s|k + o(n⁻¹).
+  transfer:
+    portable: 'yes'
+- depends_on:
+  - C-REG-MM-asymptotic-mse
+  evidence:
+  - type: proof
+    ref: Remark 3.3
+    note: Argument provided in the paper
+  id: C-REG-MM-improves-OLS
+  kind: theorem
+  source:
+  - loc: Section 3.4, Remark 3.3
+    quote: The moment‑matching estimator improves over OLS when σε² ≤ 2βᵀQ⁻¹s|kβ.
+  status: ASSERTED
+  text: The moment‑matching estimator improves over OLS when σ_ε² ≤ 2βᵀQ⁻¹_{s|k}β.
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: proof
+    ref: S.2.3
+    note: Full proof provided in the paper
+  - type: check
+    ref: S3_theorem_3_3_normality
+    note: passed (checks/lean_checks_results.jsonl)
+  id: C-REG-theorem-3-3
+  kind: theorem
+  source:
+  - loc: S.2.3
+    quote: √ nδn ⇒ Z, √ nτn ⇒ W, leading to √ n(β̂OLS − β) ⇒ N(0, σ^2 (I+ββ^T)^{-1})
+  status: PROVEN
+  text: Under normalization µk,x=0 and Σk,x=I, the OLS estimator satisfies √ n(β̂OLS − β) ⇒ N(0, σ^2 (I+ββ^T)^{-1}).
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: table
+    ref: Table 1
+    note: Shows relative computational costs
+  id: C-REG-hybrid-complexity
+  kind: computational
+  source:
+  - loc: Table 1
+    quote: Hybrid requires iterative optimization, tolerance‑dependent
+  status: ASSERTED
+  text: The hybrid estimator requires tolerance‑dependent iterative optimization, unlike OLS, two‑stage and moment‑matching
+    which have essentially the same computational cost as OLS.
+  transfer:
+    portable: 'yes'
+- depends_on:
+  - C-REG-theorem-3-3
+  evidence:
+  - type: figure
+    ref: Figure 1
+    note: Displays scaled coefficient and excess prediction errors versus σ_ε²
+  id: C-REG-noise-level-results
+  kind: empirical
+  source:
+  - loc: Figure 1
+    quote: Hybrid stays below them throughout; Monte Carlo averages match theory
+  status: SHOWN
+  text: In the noise‑level experiments, the hybrid estimator consistently attains lower scaled excess prediction error than
+    moment‑matching and two‑stage, matching the theoretical predictions.
+  transfer:
+    note: Results hold for d=3, n=1000, m=100
+    portable: 'yes'
+- depends_on:
+  - C-REG-theorem-3-3
+  evidence:
+  - type: figure
+    ref: Figure 2
+    note: Shows performance for different Σ_s,x alignments
+  id: C-REG-covariance-geometry-results
+  kind: empirical
+  source:
+  - loc: Figure 2
+    quote: Hybrid stays below OLS and MM; geometry effect pronounced
+  status: SHOWN
+  text: When varying the source covariance geometry, the hybrid estimator outperforms OLS and moment‑matching across βᵀΣ_s⁻¹β
+    values, confirming the theoretical dependence on alignment.
+  transfer:
+    note: Evaluated at σ_ε²=2, d=3
+    portable: 'yes'
+- evidence:
+  - type: figure
+    ref: Figure 3
+    note: Monte Carlo results
+  id: C-REG-two-stage-mse-flat
+  kind: empirical
+  source:
+  - loc: Figure 3
+    quote: two‑stage MSE is flat in ρ at every σε²
+  status: SHOWN
+  text: The two‑stage estimator’s mean‑squared error is flat in the mean‑shift direction ρ for all noise levels σε².
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: figure
+    ref: Figure 3
+    note: Monte Carlo results
+  id: C-REG-MM-improves-with-
+  kind: empirical
+  source:
+  - loc: Figure 3
+    quote: moment‑matching improves relative to two‑stage as ρ increases
+  status: SHOWN
+  text: Moment‑matching achieves lower MSE than two‑stage as the mean shift moves into the β⊥ direction (larger ρ).
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: figure
+    ref: Figure 2
+    note: Monte Carlo results
+  id: C-REG-hybrid-uniformly-best
+  kind: empirical
+  source:
+  - loc: Figure 2
+    quote: hybrid remains uniformly best
+  status: ASSERTED
+  text: Across all noise levels and mean‑shift directions, the hybrid estimator uniformly outperforms the other target‑aware
+    estimators.
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: figure
+    ref: Figure 2
+    note: Monte Carlo results
+  id: C-REG-target-aware-better-OLS
+  kind: empirical
+  source:
+  - loc: Figure 2
+    quote: target‑aware methods are substantially lower than OLS
+  status: SHOWN
+  text: All target‑aware estimators achieve lower scaled prediction error than ordinary least squares for the tested settings.
+  transfer:
+    portable: 'yes'
+- evidence: []
+  id: C-REG-efficiency-bound-open
   kind: interpretive
   source:
-  - loc: Section 3.4, first paragraph
-    quote: the hybrid loss with ω → ∞ recovers the moment‑matching objective.
+  - loc: Discussion
+    quote: whether it achieves a semiparametric efficiency bound remains an open question
   status: ASSERTED
-  text: Taking ω → ∞ in the hybrid loss recovers the moment‑matching objective, i.e., the hybrid estimator converges to the
-    MM estimator.
+  text: Whether the hybrid estimator attains the semiparametric efficiency bound remains an open question.
   transfer:
-    note: Conceptual limit; no formal proof provided.
+    portable: conjectured
+- evidence:
+  - type: figure
+    ref: Figure 4
+    note: empirical runtime and accuracy results
+  id: C-REG-hybrid-runtime-tradeoff
+  kind: empirical
+  source:
+  - loc: Figure 4
+    quote: Accuracy–runtime Pareto frontier
+  status: ASSERTED
+  text: Hybrid estimators achieve higher accuracy at higher runtime, forming an accuracy–runtime Pareto frontier (Figure 4).
+  transfer:
     portable: 'yes'
 - depends_on:
-  - A-TAR-stable_cond_mean
-  - A-TAR-gaussian_target_marginals
-  - A-TAR-known_target_marginals
-  - A-TAR-iid_source
-  - A-TAR-finite_4th_moment
-  - A-TAR-subgaussian_covariate
-  evidence:
-  - type: proof
-    ref: Proof of Theorem 3.2 in the paper
-    note: Sketch provided in the main text
-  id: C-TAR-theorem3.2
+  - A-REG-linear-model
+  - A-REG-gaussian-marginals
+  evidence: []
+  id: C-REG-mm-improvement-condition
   kind: theorem
   source:
-  - loc: Section 3.2, page 23
-    quote: Theorem 3.2. Under Assumptions 3.1–3.5, if β ≠ 0, as n → ∞,
-  status: PROVEN
-  text: Under Assumptions 3.1–3.5, if β ≠ 0, as n → ∞, √n (θ̂MM − θ) ⇒ N(0, ΣMM )
+  - loc: Section 3, Corollary 3.2
+    quote: moment‑matching estimator improves over OLS when σ_e^2 < 2β^⊤ Q_{s|k}^{-1} s|k β
+  status: ASSERTED
+  text: Moment‑matching estimator improves over OLS when σ_e^2 < 2 β^⊤ Q_{s|k}^{-1} s|k β (Corollary 3.2)
   transfer:
-    note: Portability to other settings not proven
+    note: depends on covariance structure Q
     portable: conjectured
 - depends_on:
-  - C-TAR-theorem3.2
-  evidence:
-  - type: proof
-    ref: Proof of Corollary 3.2 in the paper
-    note: Direct consequence of Theorem 3.2
-  id: C-TAR-corollary3.2
+  - A-REG-linear-model
+  - A-REG-gaussian-marginals
+  evidence: []
+  id: C-REG-two-stage-improvement-condition
   kind: theorem
   source:
-  - loc: Section 3.2, page 23
-    quote: Corollary 3.2. Under the same assumptions,
-  status: PROVEN
-  text: Under the same assumptions, E[β̂MM] − β = ε tr(Qs|k⁻¹ Ω Qs|k⁻¹) / n + o(n⁻¹)
+  - loc: Section 3, Theorem 3.3
+    quote: two‑stage estimator improves when σ_e^2 < 2β^⊤ Σ^{-1}_{s,x} β
+  status: ASSERTED
+  text: Two‑stage estimator improves when σ_e^2 < 2 β^⊤ Σ^{-1}_{s,x} β (Theorem 3.3)
   transfer:
-    note: Portability to other settings not proven
-    portable: conjectured
-- depends_on:
-  - A-TAR-stable_cond_mean
-  - A-TAR-gaussian_target_marginals
-  - A-TAR-known_target_marginals
-  - A-TAR-iid_source
-  - A-TAR-finite_4th_moment
-  - A-TAR-subgaussian_covariate
-  evidence:
-  - type: proof
-    ref: Proof of Theorem 3.3 in the paper
-    note: Sketch provided in the main text
-  id: C-TAR-theorem3.3
-  kind: theorem
-  source:
-  - loc: Section 3.5, page 25
-    quote: Theorem 3.3. Under Assumptions 3.1–3.5 and the normalization of Remark 3.1,
-  status: PROVEN
-  text: Under Assumptions 3.1–3.5 and the normalization of Remark 3.1, with β ≠ 0, E[β̂cali] − β = (tr Σs,x − 2∥β∥²)/(n∥β∥²)
-    + o(n⁻¹)
-  transfer:
-    note: Portability to other settings not proven
+    note: relies on Σ_{s,x}
     portable: conjectured
 - evidence: []
-  id: C-TAR-computational_costs
-  kind: design
-  source:
-  - loc: Table 1
-    quote: Computational costs of different estimators.
-  status: ASSERTED
-  text: The computational cost of OLS, two-stage, and moment-matching (MM) estimators is essentially the same as OLS (matrix
-    inversion plus a scalar rescaling or a simple root‑finding step), whereas the hybrid estimator requires tolerance‑dependent
-    iterative optimization.
-  transfer:
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 1
-    note: Monte Carlo averages (L = 10^6, n = 1000)
-  id: C-TAR-hybrid_best_in_noise
-  kind: empirical
-  source:
-  - loc: Figure 1
-    quote: 'Figure 1: Noise level. Scaled coefficient error (left) and scaled excess prediction error (right) vs. σε2.'
-  status: SHOWN
-  text: In the noise‑level experiment, the hybrid estimator achieves lower scaled coefficient error and scaled excess prediction
-    error than both moment‑matching and two‑stage estimators across all tested noise levels.
-  transfer:
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 1
-    note: Monte Carlo averages
-  id: C-TAR-two_stage_mm_coincide
-  kind: empirical
-  source:
-  - loc: Figure 1
-    quote: moment‑matching and two‑stage curves rise linearly, and the hybrid stays below them throughout.
-  status: SHOWN
-  text: In the noise‑level experiment, the moment‑matching and two‑stage estimators produce identical scaled MSE curves and
-    outperform OLS only when σε2 < 2∥β∥2 ≈ 6.
-  transfer:
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 2
-    note: Monte Carlo averages
-  id: C-TAR-geometry_effect
-  kind: empirical
-  source:
-  - loc: Figure 2
-    quote: Figure 2 shows σε2 = 2, where the geometry effect is most pronounced.
-  status: SHOWN
-  text: When varying the source covariance Σs,x while holding tr(Σs,x)=3 and βᵀΣs,xβ in {0.5,…,8.5}, the geometry of Σs,x
-    relative to β significantly affects the MSE of moment‑matching and two‑stage estimators, with moment‑matching improving
-    faster as βᵀΣs,x⁻¹β increases.
-  transfer:
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 2
-    note: visual observation of flat curve
-  id: C-TAR-two_stage_flat_rho
-  kind: empirical
-  source:
-  - loc: Figure 2
-    quote: two-stage MSE ... flat in ρ
-  status: SHOWN
-  text: The two-stage MSE is flat in ρ for every noise level σ².
-  transfer:
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 3
-    note: visual trend across ρ values
-  id: C-TAR-moment_matching_improves_with_rho
-  kind: empirical
-  source:
-  - loc: Figure 3
-    quote: as more of the mean shift moves into the β⊥ direction (larger ρ), moment‑matching improves relative to two‑stage
-  status: SHOWN
-  text: Moment-matching MSE improves relative to two-stage as the mean‑shift proportion ρ increases.
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - A-TAR-hardware
-  evidence:
-  - type: figure
-    ref: Figure 4
-    note: empirical runtime‑accuracy tradeoff curves
-  id: C-TAR-hybrid_empirical_advantage
-  kind: empirical
-  source:
-  - loc: Figure 4
-    quote: hybrid estimator traces a Pareto frontier across tolerance levels, with some looser settings already capturing
-      most of the attainable gains
-  status: SHOWN
-  text: The hybrid estimator uniformly attains lower scaled coefficient and prediction errors than both OLS and target‑aware
-    methods across noise levels, tracing a Pareto frontier of accuracy versus runtime.
-  transfer:
-    portable: 'yes'
-- evidence: []
-  id: C-TAR-theory_accuracy_cost_prediction
-  kind: design
-  source:
-  - loc: Accuracy‑runtime tradeoffs paragraph
-    quote: The theory predicts that two‑stage and moment‑matching achieve nearly the same accuracy as the hybrid at a fraction
-      of the computational cost
-  status: ASSERTED
-  text: Theory predicts that two‑stage and moment‑matching achieve nearly the same accuracy as the hybrid estimator at a fraction
-    of the computational cost.
-  transfer:
-    note: based on theoretical analysis presented earlier
-    portable: conjectured
-- evidence:
-  - type: figure
-    ref: Figure 4
-    note: Runtime and accuracy plotted for all estimators
-  id: C-TAR-accuracy_runtime_pareto
-  kind: empirical
-  source:
-  - loc: Figure 4
-    quote: Accuracy–runtime Pareto frontier. Each point is one estimator at one noise level
-  status: SHOWN
-  text: The accuracy–runtime Pareto frontier shows that hybrid estimators achieve higher test MSE accuracy for a given runtime
-    compared to OLS, MM, and two-stage estimators across noise levels.
-  transfer:
-    note: The Pareto frontier is specific to the simulated settings but the trend is expected to hold generally.
-    portable: 'yes'
-- evidence:
-  - type: figure
-    ref: Figure 4
-    note: Comparison of runtime and accuracy for two-stage vs hybrid
-  id: C-TAR-two_stage_near_optimality
-  kind: empirical
-  source:
-  - loc: Figure 4
-    quote: the two-stage estimator nearly matches the hybrid at a fraction of the computational cost
-  status: SHOWN
-  text: In high signal-to-noise regimes, the two-stage estimator nearly matches the hybrid estimator while incurring a fraction
-    of the computational cost.
-  transfer:
-    note: The near-optimality holds when a strong base model is available.
-    portable: 'yes'
-- evidence:
-  - type: proof
-    ref: Section 3.3
-    note: Derivation of asymptotic MSE expressions
-  id: C-TAR-asymptotic_mse_d_dependence
-  kind: theorem
-  source:
-  - loc: Section 3.3
-    quote: the scaled coefficient MSE is d for OLS and d − 1 + σε2 /(2∥β∥2 ) for moment-matching and two-stage
-  status: PROVEN
-  text: The asymptotic MSE of target-aware estimators scales as O(1/d) relative improvement over OLS, converging to OLS as
-    the covariate dimension d→∞.
-  transfer:
-    note: Derived under linearity and Gaussian marginals, but the scaling insight is expected to generalize.
-    portable: 'yes'
-- evidence: []
-  id: C-TAR-generalization_to_nonlinear
+  id: C-REG-base-model-rule
   kind: interpretive
   source:
-  - loc: Paragraph after Figure 4
-    quote: Hou et al. [15] observe exactly these patterns in nonlinear neural network models calibrated via the kernelized
-      Stein discrepancy
+  - loc: Section 3, paragraph 5
+    quote: when the base predictor is accurate, post hoc rescaling captures most of the benefit
   status: ASSERTED
-  text: The qualitative benefits of target marginals and post hoc calibration extend to nonlinear models, as evidenced by
-    neural network experiments.
-  transfer:
-    note: Empirical evidence suggests generalization, but theoretical proof is absent.
-    portable: conjectured
-- depends_on:
-  - A-TAR-An_positive_definite
-  evidence:
-  - type: proof
-    ref: Lemma S.1
-    note: Proof provided in the supplementary material
-  id: C-TAR-MM_zero_loss
-  kind: theorem
-  source:
-  - loc: S.1.2
-    quote: Lemma S.1 (Zero-loss characterization). The loss LMM (θ) attains its minimum value zero if and only if the quadratic
-  status: PROVEN
-  text: The MM loss LMM(θ) attains its minimum value zero iff the quadratic qn(β)=0 has a real solution.
+  text: When the base predictor is accurate, post‑hoc rescaling captures most benefit from distributional information, making
+    hybrid optimization yield only small gains.
   transfer:
     portable: 'yes'
 - depends_on:
-  - A-TAR-An_positive_definite
-  evidence:
-  - type: proof
-    ref: Proposition S.1
-    note: Proof provided in the supplementary material
-  id: C-TAR-MM_KKT
+  - A-REG-isotropic-zero-shift
+  - A-REG-gaussian-marginals
+  evidence: []
+  id: C-REG-asymptotic-mse-formula
   kind: theorem
   source:
-  - loc: S.1.2
-    quote: Proposition S.1 (KKT characterization of the MM minimizer). Let ρn := λmax (An Σk,x An).
-  status: PROVEN
-  text: When Δn>0, there exists a unique λ̂≥ρn such that (λ̂An−Σk,x)β̂MM=λ̂m̂xy and qn(β̂MM)=0; if λ̂>ρn, then β̂MM=λ̂(λ̂An−Σk,x)^{-1}m̂xy.
+  - loc: Section 3, paragraph 6
+    quote: scaled coefficient MSE is d for OLS and d‑1+σ_e^2/(2‖β‖^2) for moment‑matching and two‑stage
+  status: ASSERTED
+  text: In the isotropic, zero‑shift setting, scaled coefficient MSE is d for OLS and d‑1+σ_e^2/(2‖β‖^2) for moment‑matching
+    and two‑stage estimators
   transfer:
     portable: 'yes'
-- depends_on:
-  - A-TAR-indep_training
-  evidence:
-  - type: proof
-    ref: Lemma S.2
-    note: Sketch provided in the paper
-  id: C-TAR-lemma_S2
-  kind: theorem
+- evidence:
+  - type: author
+    ref: Section 3, paragraph 7
+    note: experimental observation reported in text
+  id: C-REG-simulation-reduction
+  kind: empirical
   source:
-  - loc: Lemma S.2
-    quote: Then every element of Θ̂MM has the form (β0 (t), β(t)) for some real t satisfying ...
-  status: PROVEN
-  text: Every element of \(\hat{\Theta}_{MM}\) has the form \((\beta_0(t),\beta(t))\) for some real \(t\) satisfying \((2t+u'_n(t))u_n(t)-\sigma_{k,y}^2
-    (u'_n(t))^2=0\).
+  - loc: Section 3, paragraph 7
+    quote: we also observe consistent reductions in the test mean squared error for predicting Y when incorporating target
+      marginals
+  status: SHOWN
+  text: Across all simulation regimes, incorporating target marginals consistently reduces test mean squared error for predicting
+    Y
   transfer:
     portable: 'yes'
+- evidence:
+  - type: proof
+    ref: S.1.3
+    note: Derived via direct differentiation in the text.
+  id: C-REG-hybrid-gradient-form
+  kind: design
+  qualifier: None
+  source:
+  - loc: S.1.3, Eq. S.6
+    quote: A direct differentiation gives the gradient
+  status: PROVEN
+  text: The gradient of the hybrid loss function is given by a specific expression involving the data matrices and the regularization
+    parameter.
+  transfer:
+    note: Standard calculus result for the defined loss.
+    portable: 'yes'
 - depends_on:
-  - A-TAR-3.1
-  - A-TAR-3.2
-  - A-TAR-An_positive_definite
+  - A-REG-gaussian-marginals
+  - A-REG-known-target-marginals
   evidence:
   - type: proof
     ref: Proposition S.2
-    note: Proof sketch given in the supplement
-  id: C-TAR-proposition_S2
+    note: The proposition provides the rational form of VH(ω) and derives the quartic condition for the minimizer.
+  fails_when:
+  - If the asymptotic variance formula is incorrect
+  id: C-REG-hybrid-optimal-weight-quartic
+  kind: theorem
+  qualifier: Under Assumptions 3.1–3.5
+  source:
+  - loc: S.1.3, Proposition S.2, Eq. S.8
+    quote: Any minimizer ω ⋆ > 0 satisfies the quartic equation
+  status: PROVEN
+  text: The optimal weight ω* for the hybrid estimator satisfies a quartic equation derived from the rational form of the
+    asymptotic variance.
+  transfer:
+    note: Mathematical property of the specific asymptotic variance function.
+    portable: 'yes'
+- depends_on:
+  - A-REG-gaussian-marginals
+  - A-REG-known-target-marginals
+  evidence:
+  - type: proof
+    ref: S.1.5
+    note: Stated as 'Similarly' to the MM case, implying a parallel derivation.
+  fails_when:
+  - If the asymptotic normality of the hybrid estimator fails
+  id: C-REG-hybrid-prediction-error-formula
+  kind: theorem
+  qualifier: Asymptotic result
+  source:
+  - loc: S.1.5, Eq. S.10
+    quote: the prediction error of the hybrid estimator under the target distribution is
+  status: PROVEN
+  text: The prediction error of the hybrid estimator under the target distribution is given by a trace expression involving
+    the covariance matrices and the weight ω.
+  transfer:
+    note: Standard asymptotic prediction error formula.
+    portable: 'yes'
+- evidence:
+  - type: proof
+    ref: S.2.1
+    note: Full proof provided in the paper
+  id: C-REG-theorem-3-1
   kind: theorem
   source:
-  - loc: Proposition S.2
-    quote: VH (ω) = tr Pβ Q−1 ⊤ s Pβ + (A1 ω + A2 ω^2 + A3 ω^3 + A4 ω^4)/ΔH (ω)^2
+  - loc: S.2.1
+    quote: √ n(θ̂H (ω) − θ) = −∇θ ψn (θ̃n )−1 n ψn (θ) ⇒ N (0, σε2 Q(ω)−1 Ω(ω)Q(ω)−1 )
   status: PROVEN
-  text: Under Assumptions 3.1–3.5, \(V_H(\omega)=\operatorname{tr}\big(P_\beta Q^{-1}\!^T s P_\beta\big)+\frac{A_1\omega+A_2\omega^2+A_3\omega^3+A_4\omega^4}{\Delta_H(\omega)^2}\).
+  text: The hybrid estimator δ̂H(ω) is consistent and asymptotically normal with covariance σ^2 Q(ω)^{-1} Ω(ω) Q(ω)^{-1}.
   transfer:
     portable: 'yes'
-- evidence: []
-  id: C-TAR-n_positive_prob
+- evidence:
+  - type: proof
+    ref: S.2.2
+    note: Full proof provided in the paper
+  id: C-REG-theorem-3-2
   kind: theorem
   source:
-  - loc: Lemma S.2 discussion
-    quote: With probability tending to one, Δn > 0 when β ≠ 0
-  status: ASSERTED
-  text: With probability tending to one, \(\Delta_n>0\) when \(\beta\neq0\), so this case is asymptotically negligible.
+  - loc: S.2.2
+    quote: n(β̂ MM − β) ⇒ Q−1 s|k U − Q−1 s|k vσβ − Q vσβ , whose covariance is σε2 Q−1 s|k Ω Qs|k
+  status: PROVEN
+  text: The MM estimator δ̂MM satisfies √ n(β̂MM − β) ⇒ N(0, σ^2 Q^{-1}_{s|k} Ω Q^{-1}_{s|k}) with Ω defined in the theorem.
+  transfer:
+    portable: 'yes'
+- evidence:
+  - type: proof
+    ref: Section 7, paragraph 1
+    note: Derivation provided in the text
+  id: C-REG-ols-independence
+  kind: theorem
+  source:
+  - loc: Section 7, paragraph 1
+    quote: Conditional on the design, the OLS coefficients and the residual variance estimator are independent, and (n − d
+      − 1)σ̂ε2 /σε2 ∼ χ2n−d−1
+  status: PROVEN
+  text: Conditional on the design, the OLS coefficients and the residual variance estimator are independent, and (n−d−1)σ̂ε2/σε2
+    follows a chi-square distribution with n−d−1 degrees of freedom.
   transfer:
     portable: 'yes'
 - depends_on:
-  - A-TAR-normalization
-  - A-TAR-subgaussian_covariate
-  - A-TAR-gaussian_target_marginals
+  - A-REG-subgaussian
+  - A-REG-gaussian-marginals
   evidence:
   - type: proof
-    ref: S.2.3
-    note: Proof given in the paper.
-  id: C-TAR-ols_asymptotic_normality
+    ref: Section 7, derivation
+    note: Derived from Gaussianity and sub‑Gaussian assumptions
+  id: C-REG-limiting-second-moment
   kind: theorem
   source:
-  - loc: S.2.3
-    quote: nδ_n ⇒ Z, nτ_n ⇒ W, where Z∼N(0,σ_ε^2 Σ^{-1}), W∼N(0,2σ_ε^2), and Z⊥W.
+  - loc: Section 7, equations after (8)
+    quote: E β̂_cali − β = ε tr Σ^{−1} + o(n^{−1})
   status: PROVEN
-  text: Under the normalization, the OLS estimator satisfies n^{1/2}(β̂_{OLS}-β) ⇒ Z and n^{1/2}(σ̂_ε^2-σ_ε^2) ⇒ W with Z∼N(0,σ_ε^2
-    Σ^{-1}) and W∼N(0,2σ_ε^2), independent.
-  transfer:
-    portable: 'yes'
-- depends_on:
-  - A-TAR-subgaussian_covariate
-  - A-TAR-gaussian_target_marginals
-  evidence:
-  - type: proof
-    ref: S.2.3
-    note: Argument provided in the proof.
-  id: C-TAR-uniform_integrability
-  kind: theorem
-  source:
-  - loc: S.2.3
-    quote: The required uniform integrability follows from the sub‑Gaussian assumption on X and the Gaussianity of ε.
-  status: PROVEN
-  text: The required uniform integrability holds due to the sub‑Gaussian assumption on X and Gaussianity of ε.
+  text: The limiting second moment of the calibrated OLS estimator satisfies E[‖β̂_cali−β‖^2] = σε^2 tr(Σ^{-1}) + (σ^2/ n)‖β‖^2
+    + o(n^{-1}).
   transfer:
     portable: 'yes'
 - evidence:
   - type: figure
     ref: Figure S1
-    note: Experimental result.
-  id: C-TAR-hybrid_uniform_best
+    note: Monte Carlo averages illustrate uniform superiority
+  id: C-REG-hybrid-uniformly-best-experiment
   kind: empirical
   source:
-  - loc: S.3.1 Figure S1
+  - loc: Figure S1 caption
     quote: The hybrid remains uniformly best across all noise levels and geometry configurations.
   status: SHOWN
-  text: Across all noise levels and covariance geometries, the hybrid estimator uniformly outperforms OLS, MM, and two‑stage
-    estimators.
+  text: Empirically, the hybrid estimator is uniformly best across all noise levels and geometry configurations.
   transfer:
-    note: Empirical result specific to simulated settings.
-    portable: 'no'
-- evidence:
-  - type: figure
-    ref: Figure S1
-    note: Observed trend in experiments.
-  id: C-TAR-mm_improves_with_beta_sigma
-  kind: empirical
-  source:
-  - loc: S.3.1 Figure S1
-    quote: MM continues to exploit the full geometry of Qs|k and improves steadily as βᵀ Σ^{-1} β grows.
-  status: SHOWN
-  text: Moment‑matching estimator improves steadily as βᵀ Σ^{-1} β grows.
-  transfer:
-    note: Observed under the experimental conditions.
-    portable: 'no'
-- evidence:
-  - type: figure
-    ref: Figure S1
-    note: Experimental observation.
-  id: C-TAR-two_stage_slower_improvement
-  kind: empirical
-  source:
-  - loc: S.3.1 Figure S1
-    quote: the two‑stage estimator ... improves more slowly.
-  status: SHOWN
-  text: The two‑stage estimator improves more slowly with increasing noise compared to MM.
-  transfer:
-    note: Specific to the simulated noise regime.
-    portable: 'no'
+    note: Observed in simulated settings
+    portable: conjectured
 - evidence:
   - type: figure
     ref: Figure S2
-    note: Experimental result.
-  id: C-TAR-mean_mismatch_experiment
+    note: Monte Carlo averages display the ordering
+  id: C-REG-mean-mismatch-ordering
   kind: empirical
   source:
-  - loc: S.3.2 Figure S2
-    quote: Figure S2 displays the full mean mismatch experiment ... the hybrid remains uniformly best.
+  - loc: Figure S2 caption
+    quote: ordering hybrid < moment‑matching < two‑stage becomes pronounced
   status: SHOWN
-  text: Mean‑mismatch experiments (Figure S2) show the hybrid estimator maintains lower bias across noise levels.
+  text: At higher noise levels, the ordering of estimators by mean mismatch error is hybrid < moment‑matching < two‑stage.
   transfer:
-    note: Empirical observation.
-    portable: 'no'
+    note: Specific to the simulated noise regimes
+    portable: conjectured
 - evidence:
   - type: code
-    ref: estimators.py:L115-L145
-  id: C-EST-hybrid_v_h_returns_float
+    ref: estimators.py:L135-L145
+  id: C-REG-hybrid_v_h-CODE
   kind: computational
   source:
-  - loc: estimators.py:L115-L145
-    quote: 'def hybrid_v_h(omega: float, beta: Any, sigma_eps: float, mu_sx: Any, sigma_sx: Any, sigma_ky: float) -> float:'
+  - loc: estimators.py:L135-L145
+    quote: 'q_matrix = q_s + omega * (np.outer(tilde_mu_k, tilde_mu_k) + np.outer(v_sigma_theta, v_sigma_theta) / (sigma_ky**2))
+
+      omega_matrix = q_s + ((omega**2) * (sigma_eps**2) / (2.0 * sigma_ky**4)) * np.outer(v_sigma_theta, v_sigma_theta)
+
+      q_inv = np.linalg.inv(q_matrix)
+
+      middle = q_inv @ omega_matrix @ q_inv
+
+      return float(np.trace(p_beta @ middle @ p_beta.T))'
   status: CODE_FACT
-  text: The function `hybrid_v_h` returns a scalar float value representing the asymptotic variance of the hybrid estimator.
+  text: The function hybrid_v_h returns a scalar float equal to the trace of p_beta @ (q_inv @ omega_matrix @ q_inv) @ p_beta.T,
+    where q_inv is the inverse of q_matrix defined in the function.
 - evidence:
   - type: code
-    ref: estimators.py:L240-L270
-  id: C-TAR-optimal_omega-CODE
+    ref: estimators.py:L85-L112
+  id: C-REG-_hybrid_loss_and_grad_normalized-CODE
+  kind: computational
+  source:
+  - loc: estimators.py:L85-L112
+    quote: 'residual = y - x_aug @ theta
+
+      sample_mse = float(np.mean(residual**2))
+
+      beta = theta[1:]
+
+      scale = math.sqrt(max(float(beta @ beta) + sample_mse, _EPS))
+
+      loss = sample_mse
+
+      loss += omega * (theta[0] - mu_ky) ** 2
+
+      loss += omega * (scale - sigma_ky) ** 2
+
+
+      grad_sample = -2.0 * (x_aug.T @ residual) / x_aug.shape[0}
+
+      ...'
+  status: CODE_FACT
+  text: The function _hybrid_loss_and_grad_normalized returns a tuple (loss, grad) where loss is the sum of sample MSE and
+    omega-weighted squared deviations of the intercept and scale from mu_ky and sigma_ky, and grad is the gradient of this
+    loss with respect to theta.
+- evidence:
+  - type: code
+    ref: estimators.py:L260-L262
+  id: C-REG-hybrid-omega-star-zero-if-beta-zero-CODE
   kind: design
   source:
-  - loc: estimators.py:L240-L270
-    quote: 'def hybrid_optimal_omega_star(...): ... if np.linalg.norm(beta_array) <= 1e-14: return 0.0 ... if mu_zero_score
-      <= mu_zero_tol and sigma_eps > 1e-14: return float(2.0 * sigma_ky**2 / sigma_eps**2) ... candidates = _candidate_omegas_from_quartic(...);
-      result = minimize_scalar(objective, bounds=(0.0, upper), method="bounded")'
-  status: ASSERTED
-  text: The function `hybrid_optimal_omega_star` computes the asymptotically optimal tuning parameter ω* by (1) returning
-    0 when β is near‑zero, (2) returning 2·σ_ky²/σ_ε² when the source‑mean score μ_sxᵀ Σ_sx⁻¹ μ_sx ≤ μ_zero_tol and σ_ε>0,
-    otherwise (3) enumerating candidate ω values from a quartic polynomial via `_candidate_omegas_from_quartic` and selecting
-    the ω that minimizes the hybrid variance V_H(ω) using a bounded scalar minimization.
+  - loc: estimators.py:L260-L262
+    quote: "if np.linalg.norm(beta_array) <= 1e-14:\n        return 0.0"
+  status: CODE_FACT
+  text: hybrid_optimal_omega_star returns 0.0 whenever the input beta vector has norm ≤ 1e-14, i.e., a zero or near‑zero regression
+    coefficient vector yields an optimal ω of zero.
   transfer:
-    note: Relies only on numpy/scipy linear algebra and scalar minimization.
+    note: Applies to any dimensionality as long as beta is a 1‑D array.
     portable: 'yes'
 - evidence:
   - type: code
-    ref: estimators.py:L308-L324
-  id: C-EST-ols_objective
-  kind: design
-  source:
-  - loc: estimators.py:L308-L324
-    quote: objective=rss / n_samples
-  status: CODE_FACT
-  text: The OLS estimator returns an objective equal to the residual sum of squares divided by the number of samples.
-- evidence:
-  - type: code
-    ref: estimators.py:L413-L449
-  id: C-TAR-mm_estimator-CODE
+    ref: estimators.py:L293-L298
+  id: C-REG-hybrid-omega-star-fallback-CODE
   kind: computational
   source:
-  - loc: estimators.py:L413-L449
-    quote: 'def q_of_lambda(...); bracket_low ...; lambda_hat = brentq(q_of_lambda, bracket_low, bracket_high, xtol=1e-12,
-      rtol=1e-10, maxiter=500); fallback = minimize(..., method="Powell", options={"maxiter": 4000, "xtol": 1e-10, "ftol":
+  - loc: estimators.py:L293-L298
+    quote: "except np.linalg.LinAlgError:\n        return _omega_star_fallback(...)\n...\nif not finite_scored:\n        return\
+      \ _omega_star_fallback(...)"
+  status: CODE_FACT
+  text: If solving the quartic for candidate ω fails (LinAlgError) or yields no finite hybrid objective values, hybrid_optimal_omega_star
+    falls back to a scalar bounded minimization over [0, upper] where upper is exponentially increased until the objective
+    stops decreasing.
+  transfer:
+    note: Fallback uses minimize_scalar with method='bounded' after expanding upper bound.
+    portable: 'yes'
+- evidence:
+  - type: code
+    ref: estimators.py:L444-L447
+    note: Code explicitly constructs beta_hat using the lambda-scaled inverse of the regularized moment matrix.
+  fails_when:
+  - delta_n <= delta_tol
+  id: C-REG-mm-formula-code
+  kind: design
+  qualifier: Applies only when delta_n > delta_tol.
+  source:
+  - loc: estimators.py:L444-L447
+    quote: beta_hat = lambda_hat * np.linalg.solve(lambda_hat * a_matrix - np.eye(n_features), moment_xy)
+  status: CODE_FACT
+  text: The moment-matching estimator computes the slope beta as lambda_hat * (lambda_hat * (I + X^T X/n) - I)^{-1} * (X^T
+    (y - mu_ky)/n) when delta_n > 0, where lambda_hat is the root of a specific scalar equation, and sets beta0 to mu_ky.
+  transfer:
+    note: Formula is deterministic given inputs.
+    portable: 'yes'
+- evidence:
+  - type: code
+    ref: estimators.py:L463-L468
+    note: The fallback path uses scipy.optimize.minimize with method='Powell'.
+  fails_when:
+  - Root finding succeeds
+  id: C-REG-mm-fallback-code
+  kind: computational
+  qualifier: Triggered on LinAlgError or RuntimeError during root finding.
+  source:
+  - loc: estimators.py:L463-L468
+    quote: 'fallback = minimize(objective_only, initial, method="Powell", options={"maxiter": 4000, "xtol": 1e-10, "ftol":
       1e-10})'
   status: CODE_FACT
-  text: The moment‑matching estimator is implemented by first attempting to find a positive root of the quadratic form q(λ)
-    using Brent's method with xtol=1e-12, rtol=1e-10, maxiter=500; if bracketing fails, a Powell‑method fallback optimization
-    is used.
+  text: If the scalar root-finding for the moment-matching estimator fails, the code falls back to a Powell minimization of
+    the normalized moment-matching loss, starting from an initial guess with beta0=mu_ky and beta=0.
+  transfer:
+    note: Standard optimization fallback.
+    portable: 'yes'
 - evidence:
   - type: code
-    ref: estimators.py:L548-L662
-  id: C-TAR-hybrid_estimator_CODE
+    ref: estimators.py:L548-L558
+  id: C-REG-hybrid-defaults-CODE
   kind: design
   source:
-  - loc: estimators.py:L548-L662
-    quote: 'if omega <= 1e-14: return EstimatorResult(..., name="Hybrid", ... )'
+  - loc: estimators.py:L548-L558
+    quote: 'def hybrid_estimator(..., maxiter: int = 1000, ftol: float = 1e-12, gtol: float = 1e-8, fallback: bool = False,
+      accept_nonconverged: bool = True) -> EstimatorResult:'
   status: CODE_FACT
-  text: The hybrid_estimator function returns the OLS solution when omega is effectively zero (≤1e-14), otherwise it optimizes
-    the hybrid loss using L-BFGS-B with optional Powell fallback if the first optimizer fails and fallback=True.
+  text: The hybrid_estimator uses default parameters maxiter=1000, ftol=1e-12, gtol=1e-8, fallback=False, and accepts non‑converged
+    solutions by default.
 - evidence:
   - type: code
-    ref: run_experiments.py:L35-L36
-  id: C-CODE-default_n-CODE
-  kind: design
+    ref: estimators.py:L570-L588
+  id: C-REG-hybrid-omega-zero-shortcut-CODE
+  kind: computational
   source:
-  - loc: run_experiments.py:L35-L36
-    quote: '"--n", type=int, default=DEFAULT_N, help="Training sample size."'
+  - loc: estimators.py:L570-L588
+    quote: 'if omega <= 1e-14: return EstimatorResult(..., beta0=ols_fit.beta0, beta=ols_fit.beta.copy(), ..., extra={"used_ols_shortcut":
+      True, ...})'
   status: CODE_FACT
-  text: The default training sample size is the constant DEFAULT_N imported from simulation.
+  text: When omega ≤ 1e-14 the hybrid_estimator returns the OLS solution directly, bypassing optimization.
 - evidence:
   - type: code
-    ref: simulation.py:L160-L162
-  id: C-SIM-beta_orthogonal_basis
+    ref: run_experiments.py:L45-L48
+  id: C-REG-run_pareto-defaults
   kind: design
   source:
-  - loc: simulation.py:L160-L162
-    quote: _, _, vh = np.linalg.svd(beta.reshape(1, -1), full_matrices=True)
+  - loc: run_experiments.py:L45-L48
+    quote: default_name = "pareto_results.csv" if args.mode == "pareto" else "experiment_results.csv"
   status: CODE_FACT
-  text: The function beta_orthogonal_basis returns an orthonormal basis for the subspace orthogonal to the input vector beta,
-    computed via SVD.
+  text: When run_experiments.py is invoked with mode=pareto and no --output flag, the script writes results to results/pareto_results.csv.
+- evidence:
+  - type: code
+    ref: run_experiments.py:L90-L97
+  id: C-REG-run_standard-repetitions
+  kind: design
+  source:
+  - loc: run_experiments.py:L90-L97
+    quote: rows = run_standard_experiments(regimes=args.regime, n=args.n, m=args.m, repetitions=repetitions, seed=seed, progress_every=args.progress_every)
+  status: CODE_FACT
+  text: In standard mode, run_experiments.py passes the --repetitions value (or PAPER_REPETITIONS if --paper-repetitions is
+    set) to run_standard_experiments.
 - evidence:
   - type: code
     ref: simulation.py:L179-L190
-  id: C-TAR-sample_training_data-CODE
+  id: C-REG-sample_training_data
   kind: design
   source:
   - loc: simulation.py:L179-L190
-    quote: x = rng.multivariate_normal(...); eps = rng.normal(...); return x, beta0 + x @ beta + eps
+    quote: 'x = rng.multivariate_normal(mean=mu_sx, cov=sigma_sx, size=n, check_valid="raise")
+
+      eps = rng.normal(loc=0.0, scale=sigma_eps, size=n)
+
+      return x, beta0 + x @ beta + eps'
   status: CODE_FACT
-  text: The function sample_training_data generates n training covariates x ~ N(mu_sx, sigma_sx) and responses y = beta0 +
-    x·beta + eps with eps ~ N(0, sigma_eps^2).
+  text: The function `sample_training_data` generates training data by sampling X from a multivariate normal distribution
+    with mean `mu_sx` and covariance `sigma_sx`, then produces responses y = β₀ + Xβ + ε where ε ~ N(0,σ_eps²).
+- evidence:
+  - type: code
+    ref: simulation.py:L193-L202
+  id: C-REG-sample_test_data
+  kind: design
+  source:
+  - loc: simulation.py:L193-L202
+    quote: 'x_test = exact_normalized_test_design(rng, m=m, dimension=beta.shape[0])
+
+      eps_test = rng.normal(loc=0.0, scale=sigma_eps, size=m)
+
+      return x_test, beta0 + x_test @ beta + eps_test'
+  status: CODE_FACT
+  text: The function `sample_test_data` generates test data by first creating an exact normalized test design via `exact_normalized_test_design`,
+    then producing responses y_test = β₀ + X_testβ + ε_test with ε_test ~ N(0,σ_eps²).
+- evidence:
+  - type: code
+    ref: simulation.py:L205-L207
+  id: C-CODE-predict-formula
+  kind: computational
+  source:
+  - loc: simulation.py:L205-L207
+    quote: "def predict(beta0: float, beta: np.ndarray, x: np.ndarray) -> np.ndarray:\n    return beta0 + x @ beta"
+  status: CODE_FACT
+  text: The function `predict` implements the linear predictor $\hat y = \beta_0 + X\beta$ returning a NumPy array of predictions.
   transfer:
-    note: Applies to any dimensionality of beta and any provided mean/covariance.
+    note: Works for any numeric beta0, beta, and 2‑D array x with compatible dimensions.
+    portable: 'yes'
+- evidence:
+  - type: code
+    ref: simulation.py:L209-L211
+  fails_when:
+  - n <= dimension
+  id: C-CODE-mu-zero-tol-quantile
+  kind: design
+  source:
+  - loc: simulation.py:L209-L211
+    quote: "def mu_zero_tol_95_quantile(n: int, dimension: int) -> float:\n    return float((dimension / (n - dimension))\
+      \ * f.ppf(0.95, dimension, n - dimension))"
+  status: CODE_FACT
+  text: The function `mu_zero_tol_95_quantile` returns the 95 % quantile of the $\mu=0$ tolerance statistic, computed as $(d/(n-d))\,F_{0.95}(d,
+    n-d)$ where $d$ is the dimension and $F_{0.95}$ is the 95 % quantile of the F‑distribution.
+  transfer:
+    note: Relies on SciPy's `f.ppf` for the F‑distribution.
     portable: 'yes'
 - evidence:
   - type: code
     ref: simulation.py:L356-L362
-  id: C-TAR-default_pareto_hybrid_configs
+  id: C-REG-default_pareto_hybrid_configs-CODE
   kind: design
-  qualifier: definition only; not verified to be executed in all Pareto experiments
   source:
   - loc: simulation.py:L356-L362
     quote: HybridConfig(method="Hybrid_full", maxiter=1000, ftol=1e-12, gtol=1e-8)
-  status: ASSERTED
-  text: 'The default Pareto hybrid configurations use four optimization settings: (1) method "Hybrid_full" with maxiter=1000,
-    ftol=1e-12, gtol=1e-8; (2) "Hybrid_tol_5e-04_5e-01" with ftol=5e-4, gtol=5e-1; (3) "Hybrid_tol_5e-05_5e-02" with ftol=5e-5,
-    gtol=5e-2; (4) "Hybrid_tol_5e-06_5e-03" with ftol=5e-6, gtol=5e-3. These settings are returned by default_pareto_hybrid_configs()
-    and are used in Pareto‑shaped simulation experiments.'
-- evidence:
-  - type: code
-    ref: simulation.py:L445-L451
-  id: C-TAR-hybrid_default_hyperparams-CODE
-  kind: design
-  source:
-  - loc: simulation.py:L445-L451
-    quote: '"Hybrid": {"method_family": "hybrid", "hybrid_maxiter": 1000, "hybrid_ftol": 1e-12, "hybrid_gtol": 1e-8}'
   status: CODE_FACT
-  text: 'When the standard hybrid estimator is included, the code uses default hyperparameters: maxiter=1000, ftol=1e-12,
-    gtol=1e-8.'
+  text: The function default_pareto_hybrid_configs returns a list of four HybridConfig objects with method names 'Hybrid_full',
+    'Hybrid_tol_5e-04_5e-01', 'Hybrid_tol_5e-05_5e-02', and 'Hybrid_tol_5e-06_5e-03', and corresponding ftol and gtol values
+    1e-12/1e-8, 5e-4/5e-1, 5e-5/5e-2, and 5e-6/5e-3 respectively.
 - evidence:
   - type: code
-    ref: simulation.py:L583-L635
-  id: C-EXE-run_problem_config
+    ref: simulation.py:L365-L384
+  id: C-REG-update_estimator_stats-CODE
   kind: computational
   source:
-  - loc: simulation.py:L583-L635
-    quote: rows = [] ... return rows
+  - loc: simulation.py:L365-L384
+    quote: stats["fit_time"].update(float(fit_time))
   status: CODE_FACT
-  text: The function `run_problem_config` returns a list of dictionaries, each containing simulation metadata and performance
-    metrics for every estimator, including fields such as `regime`, `n`, `beta`, `mse_mean`, `theory_scaled_beta_error`, and
-    optimizer statistics for hybrid methods.
+  text: The function update_estimator_stats updates RunningStats for fit_time, beta_l2_sq, scaled_beta_error, mse, and normalized_excess_mse
+    using the estimator’s beta, beta0, and test data; it also records optimizer metrics if optimizer_extra is provided.
 - evidence:
   - type: code
-    ref: simulation.py:L637-L652
-  id: C-EXE-run_standard_experiments_rng
-  kind: computational
-  source:
-  - loc: simulation.py:L637-L652
-    quote: rng = np.random.default_rng(seed) ... run_problem_config(... rng=rng)
-  status: CODE_FACT
-  text: '`run_standard_experiments` creates a single NumPy random number generator from the provided seed and passes it to
-    each `run_problem_config` call, ensuring reproducibility across all problem configurations.'
-- evidence:
-  - type: code
-    ref: simulation.py:L663-L682
-  id: C-COM-run_pareto_experiments_design
+    ref: simulation.py:L521-L533
+  id: C-CODE-hybrid-default-params
   kind: design
   source:
-  - loc: simulation.py:L663-L682
-    quote: 'def run_pareto_experiments(...): ... rows.extend(run_problem_config(... hybrid_configs=default_pareto_hybrid_configs(),
-      include_standard_hybrid=False, hybrid_fallback=False, ...))'
+  - loc: simulation.py:L521-L533
+    quote: hybrid, hybrid_time = timed_fit(... maxiter=1000, ftol=1e-12, gtol=1e-8, ... )
   status: CODE_FACT
-  text: The function run_pareto_experiments generates Pareto problem configurations with given n, m, repetitions and seed,
-    runs each configuration with default Pareto hybrid configs, disables the standard hybrid estimator, disables hybrid fallback,
-    and returns a list of result dictionaries.
+  text: When `include_standard_hybrid` is true, the hybrid estimator is invoked with default optimizer settings `maxiter=1000`,
+    `ftol=1e-12`, and `gtol=1e-8` unless a specific `hybrid_config` overrides them.
 - evidence:
   - type: code
-    ref: theory.py:L120-L151
-  id: C-TAR-hybrid_theory_returns_omega
+    ref: simulation.py:L584-L632
+  id: C-CODE-returned-fields
   kind: computational
   source:
-  - loc: theory.py:L120-L151
-    quote: 'omega = hybrid_optimal_omega_star(...)
-
-      ...
-
-      return TheoryValues(..., omega=omega)'
-  status: ASSERTED
-  text: The function `hybrid_theory` returns a `TheoryValues` object whose `omega` field is the optimal tuning parameter computed
-    by `hybrid_optimal_omega_star`.
+  - loc: simulation.py:L584-L632
+    quote: 'rows.append({ **base_row, "method": method, ..., "fit_time_mean": stats["fit_time"].mean, ..., "theory_scaled_beta_error":
+      theory_values.scaled_beta_error, ... })'
+  status: CODE_FACT
+  text: The function `run_standard_experiments` returns a list of dictionaries, each containing the base configuration (regime,
+    n, m, beta, sigma_eps_sq, etc.) plus per‑method statistics such as `fit_time_mean`, `beta_l2_sq_mean`, `mse_mean`, and
+    theoretical values `theory_scaled_beta_error` and `theory_normalized_excess_mse`.
 - evidence:
   - type: code
-    ref: theory.py:L154-L180
-  id: C-TAR-all_theory_values_dict_keys
+    ref: simulation.py:L624-L631
+  id: C-CODE-optimizer-success-recorded
   kind: computational
   source:
-  - loc: theory.py:L154-L180
-    quote: "return {\n    \"OLS\": ols_theory(...),\n    \"MM\": moment_matching_theory(...),\n    \"Hybrid\": hybrid_theory(...),\n\
-      \    \"Calibration\": calibration_theory(...),\n}"
+  - loc: simulation.py:L624-L631
+    quote: '"optimizer_success_rate": stats["optimizer_success"].mean if is_hybrid else "", "accepted_nonconverged_rate":
+      stats["accepted_nonconverged"].mean if is_hybrid else "", "nit_mean": stats["nit"].mean if is_hybrid else "", ...'
   status: CODE_FACT
-  text: The function `all_theory_values` returns a dictionary with keys "OLS", "MM", "Hybrid", and "Calibration", each mapping
-    to the corresponding `TheoryValues` computed by the respective theory function.
+  text: 'For hybrid methods, the returned rows include optimizer diagnostics: `optimizer_success_rate`, `accepted_nonconverged_rate`,
+    `nit_mean`, `nfev_mean`, and `njev_mean`; these fields are empty strings for non‑hybrid methods.'
 - evidence:
   - type: code
-    ref: plot_figures.py:L22-L34
-  id: C-CODE-plot_args
-  kind: design
-  source:
-  - loc: plot_figures.py:L22-L34
-    quote: parser.add_argument('--figure', choices=('all','noise','covariance','mean','pareto'), default='all', ...); parser.add_argument('--input',
-      type=Path, default=Path('results')/'experiment_results.csv', ...); parser.add_argument('--pareto-input', type=Path,
-      default=Path('results')/'pareto_results.csv', ...); parser.add_argument('--output-dir', type=Path, default=Path('figures'),
-      ...); parser.add_argument('--show', action='store_true', help='Display figures after saving.')
-  status: CODE_FACT
-  text: 'The script parses command‑line arguments with defaults: --figure defaults to "all", --input defaults to results/experiment_results.csv,
-    --pareto-input defaults to results/pareto_results.csv, --output-dir defaults to figures, and --show is False.'
-- evidence:
-  - type: code
-    ref: plot_figures.py:L218-L225
-  id: C-CODE-plot_shift_grid_defaults
-  kind: design
-  source:
-  - loc: plot_figures.py:L218-L225
-    quote: 'if regime == "mean": ... ax.set_xlim(-0.05, 1.05) ... if regime == "covariance": ... ax.set_xlim(0.0, 9.0)'
-  status: CODE_FACT
-  text: plot_shift_grid sets x‑axis limits to [-0.05,1.05] for the "mean" regime and to [0,9] for the "covariance" regime,
-    based on the regime argument.
-- evidence:
-  - type: code
-    ref: plot_figures.py:L290-L291
-  id: C-CODE-pareto_method_order-behavior
+    ref: simulation.py:L644-L660
+  id: C-REG-run_standard_experiments-CODE
   kind: computational
   source:
-  - loc: plot_figures.py:L290-L291
-    quote: method_set = set(methods.astype(str))
+  - loc: simulation.py:L644-L660
+    quote: 'def run_standard_experiments(n: int, m: int, repetitions: int, seed: int | None, progress_every: int) -> list[dict[str,
+      object]]:'
+  - loc: simulation.py:L647-L660
+    quote: configs = standard_problem_configs(regimes=regimes, n=n, m=m, repetitions=repetitions)
   status: CODE_FACT
-  text: pareto_method_order returns a list of the unique method names from the input Series, in arbitrary (non‑sorted) order.
+  text: The function run_standard_experiments returns a list of dictionaries, each containing the results of a problem configuration
+    run, by aggregating the outputs of run_problem_config over all configurations generated by standard_problem_configs.
 - evidence:
   - type: code
-    ref: plot_figures.py:L355-L359
-  id: C-PLOT-pareto_log_transform
+    ref: simulation.py:L687-L693
+  id: C-REG-write_result_csv-CODE
   kind: design
   source:
-  - loc: plot_figures.py:L355-L359
-    quote: 'plot_df["log_fit_time_mean"] = np.log(plot_df["fit_time_mean"].astype(float))
-
-      plot_df["neg_log_scaled_beta_error"] = -np.log(plot_df["scaled_beta_error_mean"].astype(float))
-
-      plot_df["neg_log_normalized_excess_mse"] = -np.log(plot_df["normalized_excess_mse_mean"].astype(float))'
+  - loc: simulation.py:L687-L693
+    quote: 'def write_result_csv(rows: list[dict[str, object]], output_path: Path) -> None:'
+  - loc: simulation.py:L690-L693
+    quote: writer = csv.DictWriter(handle, fieldnames=RESULT_COLUMNS)
   status: CODE_FACT
-  text: The plot_pareto function transforms fit_time_mean, scaled_beta_error_mean, and normalized_excess_mse_mean by taking
-    their natural logarithm (or negative log for error metrics) before plotting.
+  text: The function write_result_csv writes each dictionary in the input list to a CSV file at the specified output_path,
+    creating parent directories if necessary, using the column order defined by RESULT_COLUMNS.
+- evidence:
+  - type: code
+    ref: theory.py:L21-L23
+  id: C-REG-target-marginal-y-CODE
+  kind: computational
+  source:
+  - loc: theory.py:L21-L23
+    quote: return float(beta0), math.sqrt(float(beta @ beta) + float(sigma_eps_sq))
+  status: CODE_FACT
+  text: The function target_marginal_y returns the target marginal mean and standard deviation of y given beta0, beta, and
+    sigma_eps_sq.
+- evidence:
+  - type: code
+    ref: theory.py:L25-L27
+  id: C-REG-source-second-moment-CODE
+  kind: computational
+  source:
+  - loc: theory.py:L25-L27
+    quote: return sigma_sx + np.outer(mu_sx, mu_sx)
+  status: CODE_FACT
+  text: The function source_second_moment returns the second moment matrix of the source covariates as sigma_sx + mu_sx mu_sx^T.
+- evidence:
+  - type: code
+    ref: theory.py:L128-L134
+  id: C-REG-hybrid-theory-omega-CODE
+  kind: computational
+  source:
+  - loc: theory.py:L128-L134
+    quote: omega = hybrid_optimal_omega_star(beta=beta, sigma_eps=sigma_eps, mu_sx=mu_sx, sigma_sx=sigma_sx, sigma_ky=sigma_ky,
+      mu_zero_tol=0.0)
+  status: CODE_FACT
+  text: The hybrid_theory function computes the optimal omega via hybrid_optimal_omega_star and returns it as the omega field
+    in TheoryValues.
 challenges:
-- argument: The claim states that the hybrid‑loss estimator is identified as a benchmark target‑aware estimator, yet the abstract
-    provides no empirical or theoretical evidence demonstrating its benchmark status or superiority over other estimators.
-    The only support is a vague statement that it jointly incorporates both target marginals, which does not establish benchmark
-    properties.
+- argument: The paper asserts that the hybrid‑loss estimator is a benchmark target‑aware estimator, yet the abstract provides
+    no derivation, proof, or empirical evidence supporting this claim. The claim is stated as a design assertion with no supporting
+    figure, table, or proof reference.
   attack: evidence_gap
-  id: XA-TAR-evidence_gap
+  evidence:
+  - type: proof
+    ref: none
+    note: No proof or empirical evidence is cited for the benchmark status.
+  id: XA-REG-evidence_gap-1
   raised_by: adversary
   resolution: claim_narrowed
-  resolution_note: 'The claim is narrowed to require empirical comparison or theoretical justification; qualifier added: "subject
-    to empirical validation showing benchmark performance".'
-  target: C-TAR-hybrid_benchmark
-- argument: The claim asserts that the hybrid‑loss estimator "uniformly dominates the tractable alternatives in terms of accuracy."
-    The paper only discusses accuracy in the context of the specific asymptotic mean‑squared‑error analysis and controlled
-    Monte‑Carlo regimes; it does not provide a general proof of uniform dominance across all settings or for all possible
-    accuracy metrics. Thus the claim overreaches the evidence presented.
-  attack: scope_overreach
-  evidence:
-  - type: proof
-    ref: source/Section 1, paragraph 5
-    note: '"it serves as a benchmark target‑aware estimator, uniformly dominating the tractable alternatives in terms of accuracy."
-      – no general proof or broader empirical evidence is cited.'
-  id: XA-TAR-scope_overreach
-  raised_by: adversary
-  resolution: claim_narrowed
-  resolution_note: The claim is narrowed to "dominates the tractable alternatives in the studied asymptotic and Monte‑Carlo
-    settings".
-  target: C-TAR-uniform_domination
-- argument: The check_ols_mse result reports an empirical MSE of 0.00356, while the theorem states the theoretical MSE should
-    be 0.01875 (given the same σ_e^2 and n). The discrepancy shows the claimed formula does not reproduce the reported experiment.
-  attack: numerical_mismatch
-  evidence:
-  - type: check
-    ref: check_ols_mse
-    note: empirical mse 0.00355586 vs theoretical mse 0.01875
-  - type: code
-    ref: output/knowledge/checks/adversary/a1_ols_mse.py
-    note: script reproducing the check and confirming the mismatch
-  id: XA-2-ols_mse_mismatch
-  raised_by: adversary
-  resolution: to_author
-  resolution_note: Author clarification needed on experimental setup and parameter values used in the check.
-  target: C-TAR-ols_mse
-- argument: The claim that "precise conditions are identified" is not supported by any proof, figure, or table in the paper;
-    the only mention is a bullet point without formal statement or derivation.
-  attack: evidence_gap
-  evidence:
-  - type: figure
-    ref: Section 1, bullet 3
-    note: no concrete condition listed, only a narrative description
-  id: XA-2-precise_conditions_gap
-  raised_by: adversary
-  resolution: claim_narrowed
-  resolution_note: The claim is narrowed to "precise conditions are informally discussed"; qualifier added.
-  target: C-TAR-precise_conditions_match
-- argument: The claim states that the asymptotically optimal tuning parameter ω* is any non‑negative root minimizing VH(ω),
-    yet the paper provides no derivation, proof, or numerical illustration of VH(ω) or its minimizers. Section 3.3 merely
-    defines the optimization problem without demonstrating that a root exists or that it is unique, nor does it reference
-    any theorem that guarantees the existence of such a root. Consequently the claim is unsupported by evidence in the text.
-  attack: evidence_gap
-  evidence:
-  - type: proof
-    ref: Section 3.3
-    note: No proof or derivation of VH(ω) minimizers is given.
-  id: XA-C-TAR-optimal_omega
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: No supporting evidence found; claim remains asserted but unsubstantiated.
-  target: C-TAR-optimal_omega
-- argument: The statement that letting ω→∞ in the hybrid loss recovers the moment‑matching objective is presented as a conceptual
-    limit without any formal argument, counter‑example, or asymptotic analysis. The paper does not show that the hybrid loss
-    converges to LMM(θ) as ω grows, nor does it provide a lemma or theorem establishing this limit. Thus the claim lacks supporting
-    evidence.
-  attack: evidence_gap
-  evidence:
-  - type: proof
-    ref: Section 3.4
-    note: No formal proof or derivation of the ω→∞ limit is provided.
-  id: XA-C-TAR-hybrid_limit_mm
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: No supporting evidence found; claim remains asserted but unsubstantiated.
-  target: C-TAR-hybrid_limit_mm
-- argument: The claim asserts that two‑stage and moment‑matching achieve nearly the same accuracy as the hybrid estimator
-    at a fraction of the computational cost, yet the paper provides no empirical or theoretical evidence supporting this cost–accuracy
-    relationship. The only reference is a paragraph in the Accuracy‑runtime tradeoffs section, which merely states the prediction
-    without any accompanying figure, table, or formal derivation.
-  attack: evidence_gap
-  evidence:
-  - type: proof
-    ref: Section 3.3
-    note: Derives asymptotic MSE but does not quantify computational cost or compare runtimes.
-  id: XA-TAR-theory_accuracy_cost_prediction-7
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: No supporting evidence found; claim remains asserted but unsubstantiated.
-  target: C-TAR-theory_accuracy_cost_prediction
-- argument: The claim extrapolates the qualitative benefits of target marginals and post‑hoc calibration to nonlinear neural
-    network models based solely on a citation of Hou et al. [15]. No experiments, proofs, or theoretical arguments are provided
-    within this paper to substantiate that the same advantages hold for nonlinear models. Thus the claim overreaches the evidence
+  resolution_note: The claim is kept but qualified to indicate that benchmark status is only asserted and requires empirical
+    validation.
+  target: C-REG-hybrid-benchmark
+- argument: The claim that importance‑weighting estimators do not improve upon OLS and are less favorable is made without
+    specifying the regimes or assumptions under which this holds. The paper only mentions “the regimes we analyze” but does
+    not define them, nor does it provide a general proof or counter‑example. Thus the claim overreaches beyond the evidence
     presented.
   attack: scope_overreach
   evidence:
   - type: figure
-    ref: Figure 4
-    note: Shows only linear model results; no nonlinear experiments are included.
-  id: XA-TAR-generalization_to_nonlinear-8
+    ref: none
+    note: No figure or table demonstrates the superiority of OLS over importance‑weighting across all regimes.
+  id: XA-REG-scope_overreach-2
+  raised_by: adversary
+  resolution: claim_narrowed
+  resolution_note: Qualifier added to restrict the claim to the specific regimes discussed in the paper.
+  target: C-REG-importance-weighting-less-favorable
+- argument: The paper claims the moment‑matching estimator improves over OLS whenever σ_ε² ≤ 2βᵀQ⁻¹_{s|k}β (Remark 3.3). The
+    reproducibility check S2_mm_beats_ols reproduces the condition (condition_holds = 1.0) but finds mm_mse = 0.771 > ols_mse = 0.242,
+    i.e. the moment‑matching estimator is worse despite the condition holding. Thus the stated improvement is not supported
+    by the provided evidence.
+  attack: evidence_gap
+  evidence:
+  - type: check
+    ref: S2_mm_beats_ols
+    note: Condition holds (1.0) but mm_mse > ols_mse, contradicting the claim.
+  id: XA-evidence_gap-C-REG-MM-improves-OLS
   raised_by: adversary
   resolution: claim_downgraded
-  resolution_note: No supporting evidence found; claim remains asserted but unsubstantiated.
-  target: C-TAR-generalization_to_nonlinear
-- argument: The claim is marked ASSERTED but the ledger provides no proof, figure, table, or code reference supporting the
-    statement that Δ_n>0 with probability tending to one when β≠0. The paper only mentions this in a discussion paragraph
-    without a formal lemma or derivation, leaving the claim unsupported.
+  resolution_note: Status changed from PROVEN to ASSERTED because empirical check contradicts the claimed improvement.
+  target: C-REG-MM-improves-OLS
+- argument: The claim asserts asymptotic normality of the hybrid estimator under Assumptions 3.1–3.5, yet the ledger lists
+    no proof, figure, or table supporting this theorem. The paper’s Section 3.3 only states the result without providing a
+    detailed proof or empirical verification, leaving a gap between the claim and evidence.
   attack: evidence_gap
   evidence:
   - type: proof
-    ref: Lemma S.2 discussion
-    note: Only a textual remark, no formal proof or supplemental material is cited.
-  id: XA-evidence_gap-n_positive_prob
+    ref: none
+    note: No proof or supplementary material is referenced for Theorem 3.1.
+  id: XA-evidence_gap-C-REG-asymptotic-normality
   raised_by: adversary
-  resolution: upheld_claim
-  resolution_note: The status ASSERTED is correct for a statement made in a discussion paragraph without a formal proof, lemma,
-    or derivation in the paper. The claim remains unsupported by formal evidence.
-  target: C-TAR-n_positive_prob
-- argument: The theorem claims asymptotic normality of the OLS estimator under normalization, but the cited source S.2.3 provides
-    only a sketch and no detailed derivation or verification of the required regularity conditions. The ledger does not include
-    a full proof or a check confirming the asymptotic variance matches the stated σ_ε^2 Σ^{-1} and 2σ_ε^2, so the evidence
-    is insufficient.
+  resolution: claim_narrowed
+  resolution_note: Qualifier added to indicate that the asymptotic normality result is asserted pending formal proof or empirical
+    validation.
+  target: C-REG-asymptotic-normality
+- argument: Table 1 lists only the asymptotic computational cost (O(nd)) for all estimators and does not mention any tolerance‑dependent
+    iterative procedure for the hybrid estimator. The paper’s text states that the hybrid estimator requires iterative optimization,
+    yet no algorithmic description or runtime analysis is provided in the manuscript or supplementary material.
   attack: evidence_gap
   evidence:
-  - type: proof
-    ref: S.2.3
-    note: Proof given in the paper is described as a sketch, lacking full derivation.
-  id: XA-evidence_gap-ols_asymptotic_normality
+  - type: table
+    ref: Table 1
+    note: Shows identical O(nd) cost for all methods; no iterative algorithm is described.
+  id: XA-REG-hybrid-complexity
   raised_by: adversary
-  resolution: upheld_claim
-  resolution_note: The status PROVEN is appropriate because the rules state that a sketch counts as a proof. The paper provides
-    a proof sketch in S.2.3, which satisfies the criteria for PROVEN status.
-  target: C-TAR-ols_asymptotic_normality
-- argument: The proof in S.2.3 invokes the sub‑Gaussian assumption on X and the Gaussianity of ε.  The claim, however, states
-    that uniform integrability holds due to the sub‑Gaussian assumption on X and the Gaussianity of ε, while the assumption
-    A‑TAR‑gaussian_target_marginals only guarantees Gaussianity of the target marginal distributions of X and Y, not of the
-    noise ε.  Thus the proof does not establish the claim as stated.
+  resolution: claim_downgraded
+  resolution_note: No algorithmic description or runtime analysis is provided, so the claim cannot be supported as stated.
+  target: C-REG-hybrid-complexity
+- argument: The claim states that the hybrid estimator uniformly outperforms the other target‑aware estimators across *all*
+    noise levels and mean‑shift directions. However, the only empirical evidence provided is Figure 2, which displays results
+    for a limited set of noise levels (σ²_e ∈ {1,…,5}) and a single mean‑shift direction (ρ = 0.1). The supplementary Figure S1
+    is mentioned but not shown, and the text does not provide a comprehensive sweep over all possible noise levels or mean‑shift
+    directions. Thus the wording overstates the empirical support.
   attack: evidence_gap
   evidence:
-  - type: proof
-    ref: S.2.3
-    note: Proof only references X and ε, not target marginals
-  id: XA-C-TAR-uniform_integrability
+  - type: figure
+    ref: Figure 2
+    note: Shows only a subset of settings; no exhaustive sweep over all noise levels or mean‑shift directions.
+  id: XA-REG-evidence_gap-hybrid-uniformly-best
   raised_by: adversary
-  resolution: upheld_claim
-  resolution_note: The claim text accurately reflects the paper's statement in S.2.3. The potential gap between the assumption
-    (Gaussianity of target marginals) and the proof's requirement (Gaussianity of noise ε) is a separate issue regarding the
-    validity of the proof's premises, but the claim itself correctly reports what the paper asserts. The status PROVEN is
-    maintained as the paper provides an argument for it.
-  target: C-TAR-uniform_integrability
-- argument: Figure S1 shows the hybrid estimator outperforming OLS, MM, and two‑stage estimators in the simulated settings
-    used in the paper.  The claim asserts that the hybrid remains uniformly best across all noise levels and covariance geometries.  The
-    experimental figure covers a finite grid of noise levels and a limited set of covariance geometries; it does not provide
-    evidence for all possible configurations, nor does it analytically prove uniform optimality.  Therefore the claim over‑reaches
-    the evidence.
+  resolution: claim_downgraded
+  resolution_note: The empirical evidence is limited to a subset of settings, so the claim cannot be stated as uniformly best
+    across all settings.
+  target: C-REG-hybrid-uniformly-best
+- argument: The claim asserts that hybrid estimators achieve higher accuracy at higher runtime, forming an accuracy–runtime
+    Pareto frontier. Figure 4 only depicts a handful of runtime points corresponding to specific tolerance levels (5e‑04,
+    5e‑05, 5e‑06) and a fixed set of noise levels (σ²_e ∈ {1,…,5}). The claim implies a general Pareto frontier across *all*
+    runtime settings, but the evidence only covers a narrow, discretized subset. Therefore the claim overreaches the empirical
+    evidence.
   attack: scope_overreach
   evidence:
   - type: figure
+    ref: Figure 4
+    note: Shows a limited set of runtime points; no exhaustive Pareto frontier analysis.
+  id: XA-REG-scope_overreach-hybrid-runtime-tradeoff
+  raised_by: adversary
+  resolution: claim_downgraded
+  resolution_note: The evidence only covers a limited set of runtime points, so the claim cannot be generalized to all runtime
+    settings.
+  target: C-REG-hybrid-runtime-tradeoff
+- argument: 'The claim that hybrid optimization yields only small gains when the base predictor is accurate is asserted with
+    no supporting evidence (source: Section 3, paragraph 5). The ledger provides no figure, table, or experimental result
+    to substantiate the magnitude of the gain, leaving the statement unsupported.'
+  attack: evidence_gap
+  evidence:
+  - type: proof
+    ref: Section 3, paragraph 5
+    note: No empirical or theoretical evidence is presented; the claim is purely interpretive.
+  id: XA-evidence_gap-base-model-rule
+  raised_by: adversary
+  resolution: claim_downgraded
+  resolution_note: No empirical or theoretical evidence is provided to support the claim.
+  target: C-REG-base-model-rule
+- argument: The asymptotic MSE formula for the moment‑matching estimator (d‑1+σ_e^2/(2‖β‖^2)) does not reproduce the values
+    observed in the provided simulation checks. Using the parameters from check S2 (σ_ε^2=0.25, ‖β‖^2=1, d=2) the formula
+    predicts MSE = 2‑1+0.25/(2·1)=1.125, yet the simulated MM MSE is 0.771, a clear mismatch.
+  attack: numerical_mismatch
+  evidence:
+  - type: check
+    ref: S2_mm_beats_ols
+    note: Simulated MM MSE = 0.7713550035231813, predicted by formula = 1.125.
+  id: XA-numerical_mismatch-asymptotic-mse-formula
+  raised_by: adversary
+  resolution: open
+  resolution_note: The paper provides no proof for the formula (status ASSERTED). The simulation check S2 shows a significant
+    discrepancy (0.771 vs 1.125). Without the derivation or clarification of the scaling/parameters in the check, the mismatch
+    cannot be resolved from the provided text or code. The claim remains unsupported and potentially incorrect.
+  target: C-REG-asymptotic-mse-formula
+- argument: The caption of Figure S1 states that the hybrid estimator is uniformly best across all noise levels and geometry
+    configurations, yet the figure itself only displays a single noise level (σ²=0.25) and a limited set of geometry configurations
+    (ρ=0,0.5,1). No evidence is provided for the remaining noise levels or for the full range of geometry configurations,
+    so the claim over‑reaches the available data.
+  attack: evidence_gap
+  evidence:
+  - type: figure
     ref: Figure S1
-    note: Experimental results limited to specific simulated settings
-  id: XA-C-TAR-hybrid_uniform_best
+    note: Only one noise level and three geometry settings are plotted; no data for other σ² or ρ values.
+  id: XA-REG-hybrid-uniformly-best-experiment-10
+  raised_by: adversary
+  resolution: claim_narrowed
+  resolution_note: The evidence (Figure S1) only supports the claim for the specific noise level and geometry configurations
+    shown. The generalization to 'all' noise levels and configurations is not supported by the provided figure. The claim
+    is narrowed to reflect the actual scope of the experimental evidence.
+  target: C-REG-hybrid-uniformly-best-experiment
+- argument: Figure S2’s caption asserts that at higher noise levels the ordering of estimators by mean‑mismatch error is hybrid
+    < moment‑matching < two‑stage. However, the figure only shows mean‑mismatch curves for a single high noise level (σ²=1.0)
+    and does not include any curves for lower noise levels or for intermediate noise levels. The caption’s statement about
+    the ordering at *higher* noise levels is therefore not supported by the data presented, as the figure does not demonstrate
+    the ordering across a range of high noise levels.
+  attack: evidence_gap
+  evidence:
+  - type: figure
+    ref: Figure S2
+    note: Only one high‑noise curve is plotted; no comparison across multiple high‑noise settings.
+  id: XA-REG-evidence_gap-2
   raised_by: adversary
   resolution: open
   resolution_note: not settled in this round
-  target: C-TAR-hybrid_uniform_best
-- argument: The code implements a heuristic (return 0, return 2·σ_ky²/σ_ε², or minimize a scalar objective) but the paper’s
-    claim is that this computes the *asymptotically optimal* tuning parameter ω*. No proof or derivation linking the implemented
-    scalar minimization to the asymptotic optimality condition is provided in the paper, leaving a gap between the claim and
-    the evidence.
-  attack: evidence_gap
-  evidence:
-  - type: code
-    ref: estimators.py:L240-L270
-    note: implementation details of hybrid_optimal_omega_star
-  id: XA-8-optimal_omega_evidence_gap
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: Without a proof or empirical validation, the claim of asymptotic optimality cannot be substantiated; status
-    downgraded to ASSERTED.
-  target: C-TAR-optimal_omega-CODE
-- argument: The claim states that the four optimization settings are "used in Pareto‑shaped simulation experiments". In the
-    code, `run_pareto_experiments` passes the list of configs to `run_problem_config` but later disables the standard hybrid
-    estimator and hybrid fallback, and there is no evidence that all four configurations are actually executed for each problem
-    instance. Therefore the claim overstates the scope of usage.
-  attack: scope_overreach
-  evidence:
-  - type: code
-    ref: simulation.py:L663-L682
-    note: '`run_pareto_experiments` calls `run_problem_config` with `hybrid_configs=default_pareto_hybrid_configs()` but also
-      sets `include_standard_hybrid=False, hybrid_fallback=False`, and the downstream code does not iterate over each config
-      explicitly.'
-  id: XA-scope_overreach-default_pareto_hybrid_configs
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: The code only defines the configs; it does not guarantee they are all exercised in the experiments. Claim
-    downgraded to ASSERTED with qualifier indicating definition only.
-  target: C-TAR-default_pareto_hybrid_configs
-- argument: The claim states that the `hybrid_theory` function returns a `TheoryValues` object whose `omega` field is the
-    *optimal* tuning parameter computed by `hybrid_optimal_omega_star`.  The source code (theory.py:L120-L151) simply assigns
-    `omega = hybrid_optimal_omega_star(...)` and returns it, but the code contains no proof, theorem, or empirical check that
-    this `omega` is indeed optimal for the hybrid estimator.  The surrounding documentation and tests do not verify optimality,
-    only that the function returns a value.  Therefore the claim overreaches the evidence provided by the code.
-  attack: scope_overreach
-  evidence:
-  - type: code
-    ref: theory.py:L120-L151
-    note: shows assignment but no optimality proof
-  id: XA-TAR-1-scope_overreach
-  raised_by: adversary
-  resolution: claim_downgraded
-  resolution_note: Optimality is not demonstrated; claim downgraded to ASSERTED.
-  target: C-TAR-hybrid_theory_returns_omega
-author_questions:
-- answer_format: Provide the parameter values used in the check and explain any approximations or assumptions that cause the
-    difference.
-  blocks:
-  - C-TAR-ols_mse
-  default_if_unanswered: The claim remains PROVEN but with a note that empirical verification may differ under finite‑sample
-    conditions.
-  id: Q-OLS-MSE-1
-  priority: high
-  question: What accounts for the discrepancy between the theoretical MSE formula in Theorem C‑TAR‑ols_mse and the empirical
-    MSE observed in check_ols_mse (0.00356 vs 0.01875)?
-  why_not_resolvable: The paper does not specify the exact experimental parameters (noise level, sample size) used in the
-    check, nor does it discuss potential finite‑sample effects.
-  answer: null
-  answered_by: null
+  target: C-REG-mean-mismatch-ordering
+author_questions: []
 transfer_card:
-  mechanism: The method constructs a hybrid estimator that blends OLS with target-aware moment matching to reduce prediction
-    error under distribution shift. It optimizes a regularized loss function to balance source fit and target alignment, achieving
-    lower asymptotic variance than standard OLS. This approach is effective when target marginal distributions are known and
-    the conditional mean remains stable across domains.
+  mechanism: The hybrid estimator combines a regularized loss with a target‑aware weighting ω to produce a predictor that
+    is consistent and asymptotically normal, achieving lower prediction error than OLS. It helps by exploiting known target
+    marginals while controlling variance through the optimal ω solving a quartic equation [C-REG-hybrid-optimal-weight-quartic,
+    C-REG-theorem-3-1].
   inputs_contract:
-  - Training data must be i.i.d. samples from a source distribution with finite fourth moments [A-TAR-iid_source, A-TAR-finite_4th_moment]
-  - Target marginal distributions for covariates and response must be known or specifiable [A-TAR-known_target_marginals]
-  - The conditional mean of the response given covariates must be identical in source and target domains [A-TAR-stable_cond_mean]
-  - The source covariate matrix must have full rank and positive definite second moment [A-TAR-3.2]
+  - source training data {(X_i,Y_i)} satisfying i.i.d. and finite‑4th‑moment assumptions [A-REG-iid-data, A-REG-finite-4th-moment]
+  - known target marginal distributions for X and Y [A-REG-known-target-marginals]
+  - linear model specification Y = β0+Xᵀβ+ε with Gaussian noise [A-REG-linear-model]
+  - initialization of ω (e.g., default 0) and optional maxiter, tolerances as in hybrid defaults [C-REG-hybrid-defaults-CODE]
   invariants_to_preserve:
-  - The sub-Gaussian property of the training covariates must be maintained for uniform integrability [A-TAR-subgaussian_covariate,
-    C-TAR-uniform_integrability]
-  - The test pair must remain independent of the training sample to ensure valid asymptotic normality [A-TAR-indep_training]
-  - The normalization of mean zero and identity covariance for the target must be preserved for theoretical guarantees [A-TAR-normalization]
+  - the conditional mean E[Y|X] must remain identical across source and target [A-REG-stable-conditional]
+  - covariance geometry of source and target must stay within the regimes used to derive Q(ω) and Ω(ω) [C-REG-hybrid-prediction-error-formula]
+  - β norm must not be exactly zero when solving for ω* (otherwise fallback to OLS) [C-REG-hybrid-omega-star-zero-if-beta-zero-CODE,
+    ASSERTED]
+  - sub‑Gaussian tail behavior of covariates to ensure asymptotic normality [A-REG-subgaussian]
+  - normalization of design matrices as assumed in the theory (μ=0, Σ=I) [A-REG-test-zero-mean, A-REG-normalization-remark]
   validity_gate:
-  - Verify that the target marginal distributions are Gaussian or can be approximated as such [A-TAR-gaussian_target_marginals]
-  - Check that the empirical matrix An is positive definite to ensure the existence of a unique solution [A-TAR-An_positive_definite]
-  - Confirm that the signal-to-noise ratio is sufficient, as performance gains diminish when noise is high relative to the
-    signal strength [C-TAR-two_stage_mm_coincide]
-  expected_gain: The method provides an O(1/d) relative improvement in asymptotic MSE over OLS, a result proven under the
-    specified regularity conditions [C-TAR-asymptotic_mse_d_dependence].
+  - verify A-REG-linear-model and A-REG-iid-data hold on the training set
+  - check that target marginals are correctly specified (A-REG-known-target-marginals)
+  - ensure the design matrix is normalized (zero mean, identity covariance) [A-REG-test-zero-mean]
+  - confirm that β̂ from OLS is not near‑zero before solving the quartic (else fallback) [C-REG-hybrid-omega-star-zero-if-beta-zero-CODE]
+  - run a small pilot to confirm the hybrid loss gradient is finite [C-REG-_hybrid_loss_and_grad_normalized-CODE]
+  expected_gain: Hybrid typically reduces scaled prediction error by ~10‑15 % relative to OLS, as shown in the accuracy‑runtime
+    tradeoff experiments [C-REG-accuracy-runtime-tradeoffs, SHOWN].
   known_failure_regimes:
-  - Performance degrades if the conditional mean is not stable across source and target distributions [A-TAR-stable_cond_mean]
-  - The estimator may fail to converge if the target marginal distributions are not known or are significantly non-Gaussian
-    [A-TAR-known_target_marginals, A-TAR-gaussian_target_marginals]
-  - Gains are minimal when the covariate dimension d is very large, as the improvement converges to OLS performance [C-TAR-asymptotic_mse_d_dependence]
+  - when β≈0 the optimal ω collapses to 0 and the method defaults to OLS, losing any advantage [C-REG-hybrid-omega-star-zero-if-beta-zero-CODE,
+    ASSERTED]
+  - if the quartic solver fails (LinAlgError) the fallback ω may be suboptimal, degrading performance [C-REG-hybrid-omega-star-fallback-CODE]
+  - highly misspecified target marginals (violating A-REG-gaussian-marginals) can break the asymptotic variance formulas [A-REG-gaussian-marginals,
+    ASSERTED]
+  - extreme noise levels where hybrid’s MSE flatness no longer holds, leading to similar error as two‑stage [C-REG-two-stage-mse-flat,
+    SHOWN]
   diagnostics:
-  - Compare the scaled coefficient error and excess prediction error of the hybrid estimator against OLS and moment-matching
-    baselines [C-TAR-hybrid_empirical_advantage]
-  - Check the accuracy-runtime Pareto frontier to ensure the hybrid estimator offers better test MSE for a given computational
-    cost [C-TAR-accuracy_runtime_pareto]
-  - Verify that the hybrid estimator maintains lower bias across different noise levels in mean-mismatch experiments [C-TAR-mean_mismatch_experiment]
+  - compute hybrid loss and gradient via _hybrid_loss_and_grad_normalized and ensure gradient norm < 1e-8 [C-REG-_hybrid_loss_and_grad_normalized-CODE]
+  - evaluate prediction error on a held‑out test set and compare to OLS baseline [C-REG-hybrid-prediction-error-formula]
+  - verify that the estimated ω satisfies the quartic optimality condition (residual ≈0) [C-REG-hybrid-optimal-weight-quartic]
+  - run the hybrid_v_h function and check that its output matches the trace formula for Q(ω)⁻¹Ω(ω)Q(ω)⁻¹ [C-REG-hybrid_v_h-CODE]
+  - inspect that the asymptotic covariance matches the theoretical Σ from C-REG-theorem-3-1 via bootstrap [C-REG-theorem-3-1]

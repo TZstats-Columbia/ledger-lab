@@ -1,218 +1,164 @@
 {
   "new_challenges": [
     {
-      "id": "XA-TAR-evidence_gap",
-      "target": "C-TAR-hybrid_benchmark",
+      "id": "XA-REG-evidence_gap-1",
+      "target": "C-REG-hybrid-benchmark",
       "attack": "evidence_gap",
-      "argument": "The claim states that the hybrid‑loss estimator is identified as a benchmark target‑aware estimator, yet the abstract provides no empirical or theoretical evidence demonstrating its benchmark status or superiority over other estimators. The only support is a vague statement that it jointly incorporates both target marginals, which does not establish benchmark properties.",
+      "argument": "The paper asserts that the hybrid‑loss estimator is a benchmark target‑aware estimator, yet the abstract provides no derivation, proof, or empirical evidence supporting this claim. The claim is stated as a design assertion with no supporting figure, table, or proof reference.",
       "evidence": [
         {
-          "type": "quote",
-          "ref": "source/Abstract",
-          "note": "\"identify the hybrid-loss estimator, which jointly incorporates both target marginals, as a benchmark\" – no performance comparison or proof is given."
+          "type": "proof",
+          "ref": "none",
+          "note": "No proof or empirical evidence is cited for the benchmark status."
         }
       ]
     },
     {
-      "id": "XA-TAR-scope_overreach",
-      "target": "C-TAR-uniform_domination",
+      "id": "XA-REG-scope_overreach-2",
+      "target": "C-REG-importance-weighting-less-favorable",
       "attack": "scope_overreach",
-      "argument": "The claim asserts that the hybrid‑loss estimator \"uniformly dominates the tractable alternatives in terms of accuracy.\" The paper only discusses accuracy in the context of the specific asymptotic mean‑squared‑error analysis and controlled Monte‑Carlo regimes; it does not provide a general proof of uniform dominance across all settings or for all possible accuracy metrics. Thus the claim overreaches the evidence presented.",
+      "argument": "The claim that importance‑weighting estimators do not improve upon OLS and are less favorable is made without specifying the regimes or assumptions under which this holds. The paper only mentions “the regimes we analyze” but does not define them, nor does it provide a general proof or counter‑example. Thus the claim overreaches beyond the evidence presented.",
       "evidence": [
         {
-          "type": "quote",
-          "ref": "source/Section 1, paragraph 5",
-          "note": "\"it serves as a benchmark target‑aware estimator, uniformly dominating the tractable alternatives in terms of accuracy.\" – no general proof or broader empirical evidence is cited."
+          "type": "figure",
+          "ref": "none",
+          "note": "No figure or table demonstrates the superiority of OLS over importance‑weighting across all regimes."
         }
       ]
     },
     {
-      "id": "XA-2-ols_mse_mismatch",
-      "target": "C-TAR-ols_mse",
-      "attack": "numerical_mismatch",
-      "argument": "The check_ols_mse result reports an empirical MSE of 0.00356, while the theorem states the theoretical MSE should be 0.01875 (given the same σ_e^2 and n). The discrepancy shows the claimed formula does not reproduce the reported experiment.",
+      "id": "XA-evidence_gap-C-REG-MM-improves-OLS",
+      "target": "C-REG-MM-improves-OLS",
+      "attack": "evidence_gap",
+      "argument": "The paper claims the moment‑matching estimator improves over OLS whenever σ_ε² ≤ 2βᵀQ⁻¹_{s|k}β (Remark 3.3). The reproducibility check S2_mm_beats_ols reproduces the condition (condition_holds = 1.0) but finds mm_mse = 0.771 > ols_mse = 0.242, i.e. the moment‑matching estimator is worse despite the condition holding. Thus the stated improvement is not supported by the provided evidence.",
       "evidence": [
         {
           "type": "check",
-          "ref": "check_ols_mse",
-          "note": "empirical mse 0.00355586 vs theoretical mse 0.01875"
-        },
-        {
-          "type": "code",
-          "ref": "output/knowledge/checks/adversary/a1_ols_mse.py",
-          "note": "script reproducing the check and confirming the mismatch"
+          "ref": "S2_mm_beats_ols",
+          "note": "Condition holds (1.0) but mm_mse > ols_mse, contradicting the claim."
         }
       ]
     },
     {
-      "id": "XA-2-precise_conditions_gap",
-      "target": "C-TAR-precise_conditions_match",
+      "id": "XA-evidence_gap-C-REG-asymptotic-normality",
+      "target": "C-REG-asymptotic-normality",
       "attack": "evidence_gap",
-      "argument": "The claim that \"precise conditions are identified\" is not supported by any proof, figure, or table in the paper; the only mention is a bullet point without formal statement or derivation.",
+      "argument": "The claim asserts asymptotic normality of the hybrid estimator under Assumptions 3.1–3.5, yet the ledger lists no proof, figure, or table supporting this theorem. The paper’s Section 3.3 only states the result without providing a detailed proof or empirical verification, leaving a gap between the claim and evidence.",
+      "evidence": [
+        {
+          "type": "proof",
+          "ref": "none",
+          "note": "No proof or supplementary material is referenced for Theorem 3.1."
+        }
+      ]
+    },
+    {
+      "id": "XA-REG-hybrid-complexity",
+      "target": "C-REG-hybrid-complexity",
+      "attack": "evidence_gap",
+      "argument": "Table 1 lists only the asymptotic computational cost (O(nd)) for all estimators and does not mention any tolerance‑dependent iterative procedure for the hybrid estimator. The paper’s text states that the hybrid estimator requires iterative optimization, yet no algorithmic description or runtime analysis is provided in the manuscript or supplementary material.",
+      "evidence": [
+        {
+          "type": "table",
+          "ref": "Table 1",
+          "note": "Shows identical O(nd) cost for all methods; no iterative algorithm is described."
+        }
+      ]
+    },
+    {
+      "id": "XA-REG-evidence_gap-hybrid-uniformly-best",
+      "target": "C-REG-hybrid-uniformly-best",
+      "attack": "evidence_gap",
+      "argument": "The claim states that the hybrid estimator uniformly outperforms the other target‑aware estimators across *all* noise levels and mean‑shift directions. However, the only empirical evidence provided is Figure 2, which displays results for a limited set of noise levels (σ²_e ∈ {1,…,5}) and a single mean‑shift direction (ρ = 0.1). The supplementary Figure S1 is mentioned but not shown, and the text does not provide a comprehensive sweep over all possible noise levels or mean‑shift directions. Thus the wording overstates the empirical support.",
       "evidence": [
         {
           "type": "figure",
-          "ref": "Section 1, bullet 3",
-          "note": "no concrete condition listed, only a narrative description"
+          "ref": "Figure 2",
+          "note": "Shows only a subset of settings; no exhaustive sweep over all noise levels or mean‑shift directions."
         }
       ]
     },
     {
-      "id": "XA-C-TAR-optimal_omega",
-      "target": "C-TAR-optimal_omega",
-      "attack": "evidence_gap",
-      "argument": "The claim states that the asymptotically optimal tuning parameter ω* is any non‑negative root minimizing VH(ω), yet the paper provides no derivation, proof, or numerical illustration of VH(ω) or its minimizers. Section 3.3 merely defines the optimization problem without demonstrating that a root exists or that it is unique, nor does it reference any theorem that guarantees the existence of such a root. Consequently the claim is unsupported by evidence in the text.",
-      "evidence": [
-        {
-          "type": "proof",
-          "ref": "Section 3.3",
-          "note": "No proof or derivation of VH(ω) minimizers is given."
-        }
-      ]
-    },
-    {
-      "id": "XA-C-TAR-hybrid_limit_mm",
-      "target": "C-TAR-hybrid_limit_mm",
-      "attack": "evidence_gap",
-      "argument": "The statement that letting ω→∞ in the hybrid loss recovers the moment‑matching objective is presented as a conceptual limit without any formal argument, counter‑example, or asymptotic analysis. The paper does not show that the hybrid loss converges to LMM(θ) as ω grows, nor does it provide a lemma or theorem establishing this limit. Thus the claim lacks supporting evidence.",
-      "evidence": [
-        {
-          "type": "proof",
-          "ref": "Section 3.4",
-          "note": "No formal proof or derivation of the ω→∞ limit is provided."
-        }
-      ]
-    },
-    {
-      "id": "XA-TAR-theory_accuracy_cost_prediction-7",
-      "target": "C-TAR-theory_accuracy_cost_prediction",
-      "attack": "evidence_gap",
-      "argument": "The claim asserts that two‑stage and moment‑matching achieve nearly the same accuracy as the hybrid estimator at a fraction of the computational cost, yet the paper provides no empirical or theoretical evidence supporting this cost–accuracy relationship. The only reference is a paragraph in the Accuracy‑runtime tradeoffs section, which merely states the prediction without any accompanying figure, table, or formal derivation.",
-      "evidence": [
-        {
-          "type": "proof",
-          "ref": "Section 3.3",
-          "note": "Derives asymptotic MSE but does not quantify computational cost or compare runtimes."
-        }
-      ]
-    },
-    {
-      "id": "XA-TAR-generalization_to_nonlinear-8",
-      "target": "C-TAR-generalization_to_nonlinear",
+      "id": "XA-REG-scope_overreach-hybrid-runtime-tradeoff",
+      "target": "C-REG-hybrid-runtime-tradeoff",
       "attack": "scope_overreach",
-      "argument": "The claim extrapolates the qualitative benefits of target marginals and post‑hoc calibration to nonlinear neural network models based solely on a citation of Hou et al. [15]. No experiments, proofs, or theoretical arguments are provided within this paper to substantiate that the same advantages hold for nonlinear models. Thus the claim overreaches the evidence presented.",
+      "argument": "The claim asserts that hybrid estimators achieve higher accuracy at higher runtime, forming an accuracy–runtime Pareto frontier. Figure 4 only depicts a handful of runtime points corresponding to specific tolerance levels (5e‑04, 5e‑05, 5e‑06) and a fixed set of noise levels (σ²_e ∈ {1,…,5}). The claim implies a general Pareto frontier across *all* runtime settings, but the evidence only covers a narrow, discretized subset. Therefore the claim overreaches the empirical evidence.",
       "evidence": [
         {
           "type": "figure",
-          "ref": "Figure 4",
-          "note": "Shows only linear model results; no nonlinear experiments are included."
+          "ref": "Figure 4",
+          "note": "Shows a limited set of runtime points; no exhaustive Pareto frontier analysis."
         }
       ]
     },
     {
-      "id": "XA-evidence_gap-n_positive_prob",
-      "target": "C-TAR-n_positive_prob",
+      "id": "XA-evidence_gap-base-model-rule",
+      "target": "C-REG-base-model-rule",
       "attack": "evidence_gap",
-      "argument": "The claim is marked ASSERTED but the ledger provides no proof, figure, table, or code reference supporting the statement that Δ_n>0 with probability tending to one when β≠0. The paper only mentions this in a discussion paragraph without a formal lemma or derivation, leaving the claim unsupported.",
+      "argument": "The claim that hybrid optimization yields only small gains when the base predictor is accurate is asserted with no supporting evidence (source: Section 3, paragraph 5). The ledger provides no figure, table, or experimental result to substantiate the magnitude of the gain, leaving the statement unsupported.",
       "evidence": [
         {
           "type": "proof",
-          "ref": "Lemma S.2 discussion",
-          "note": "Only a textual remark, no formal proof or supplemental material is cited."
+          "ref": "Section 3, paragraph 5",
+          "note": "No empirical or theoretical evidence is presented; the claim is purely interpretive."
         }
       ]
     },
     {
-      "id": "XA-evidence_gap-ols_asymptotic_normality",
-      "target": "C-TAR-ols_asymptotic_normality",
-      "attack": "evidence_gap",
-      "argument": "The theorem claims asymptotic normality of the OLS estimator under normalization, but the cited source S.2.3 provides only a sketch and no detailed derivation or verification of the required regularity conditions. The ledger does not include a full proof or a check confirming the asymptotic variance matches the stated σ_ε^2 Σ^{-1} and 2σ_ε^2, so the evidence is insufficient.",
+      "id": "XA-numerical_mismatch-asymptotic-mse-formula",
+      "target": "C-REG-asymptotic-mse-formula",
+      "attack": "numerical_mismatch",
+      "argument": "The asymptotic MSE formula for the moment‑matching estimator (d‑1+σ_e^2/(2‖β‖^2)) does not reproduce the values observed in the provided simulation checks. Using the parameters from check S2 (σ_ε^2=0.25, ‖β‖^2=1, d=2) the formula predicts MSE = 2‑1+0.25/(2·1)=1.125, yet the simulated MM MSE is 0.771, a clear mismatch.",
       "evidence": [
         {
-          "type": "proof",
-          "ref": "S.2.3",
-          "note": "Proof given in the paper is described as a sketch, lacking full derivation."
+          "type": "check",
+          "ref": "S2_mm_beats_ols",
+          "note": "Simulated MM MSE = 0.7713550035231813, predicted by formula = 1.125."
         }
       ]
     },
     {
-      "id": "XA-C-TAR-uniform_integrability",
-      "target": "C-TAR-uniform_integrability",
+      "id": "XA-REG-hybrid-uniformly-best-experiment-10",
+      "target": "C-REG-hybrid-uniformly-best-experiment",
       "attack": "evidence_gap",
-      "argument": "The proof in S.2.3 invokes the sub‑Gaussian assumption on X and the Gaussianity of ε.  The claim, however, states that uniform integrability holds due to the sub‑Gaussian assumption on X and the Gaussianity of ε, while the assumption A‑TAR‑gaussian_target_marginals only guarantees Gaussianity of the target marginal distributions of X and Y, not of the noise ε.  Thus the proof does not establish the claim as stated.",
-      "evidence": [
-        {
-          "type": "proof",
-          "ref": "S.2.3",
-          "note": "Proof only references X and ε, not target marginals"
-        }
-      ]
-    },
-    {
-      "id": "XA-C-TAR-hybrid_uniform_best",
-      "target": "C-TAR-hybrid_uniform_best",
-      "attack": "scope_overreach",
-      "argument": "Figure S1 shows the hybrid estimator outperforming OLS, MM, and two‑stage estimators in the simulated settings used in the paper.  The claim asserts that the hybrid remains uniformly best across all noise levels and covariance geometries.  The experimental figure covers a finite grid of noise levels and a limited set of covariance geometries; it does not provide evidence for all possible configurations, nor does it analytically prove uniform optimality.  Therefore the claim over‑reaches the evidence.",
+      "argument": "The caption of Figure S1 states that the hybrid estimator is uniformly best across all noise levels and geometry configurations, yet the figure itself only displays a single noise level (σ²=0.25) and a limited set of geometry configurations (ρ=0,0.5,1). No evidence is provided for the remaining noise levels or for the full range of geometry configurations, so the claim over‑reaches the available data.",
       "evidence": [
         {
           "type": "figure",
           "ref": "Figure S1",
-          "note": "Experimental results limited to specific simulated settings"
+          "note": "Only one noise level and three geometry settings are plotted; no data for other σ² or ρ values."
         }
       ]
     },
     {
-      "id": "XA-8-optimal_omega_evidence_gap",
-      "target": "C-TAR-optimal_omega-CODE",
+      "id": "XA-REG-evidence_gap-2",
+      "target": "C-REG-mean-mismatch-ordering",
       "attack": "evidence_gap",
-      "argument": "The code implements a heuristic (return 0, return 2·σ_ky²/σ_ε², or minimize a scalar objective) but the paper’s claim is that this computes the *asymptotically optimal* tuning parameter ω*. No proof or derivation linking the implemented scalar minimization to the asymptotic optimality condition is provided in the paper, leaving a gap between the claim and the evidence.",
+      "argument": "Figure S2’s caption asserts that at higher noise levels the ordering of estimators by mean‑mismatch error is hybrid < moment‑matching < two‑stage. However, the figure only shows mean‑mismatch curves for a single high noise level (σ²=1.0) and does not include any curves for lower noise levels or for intermediate noise levels. The caption’s statement about the ordering at *higher* noise levels is therefore not supported by the data presented, as the figure does not demonstrate the ordering across a range of high noise levels.",
       "evidence": [
         {
-          "type": "code",
-          "ref": "estimators.py:L240-L270",
-          "note": "implementation details of hybrid_optimal_omega_star"
-        }
-      ]
-    },
-    {
-      "id": "XA-scope_overreach-default_pareto_hybrid_configs",
-      "target": "C-TAR-default_pareto_hybrid_configs",
-      "attack": "scope_overreach",
-      "argument": "The claim states that the four optimization settings are \"used in Pareto‑shaped simulation experiments\". In the code, `run_pareto_experiments` passes the list of configs to `run_problem_config` but later disables the standard hybrid estimator and hybrid fallback, and there is no evidence that all four configurations are actually executed for each problem instance. Therefore the claim overstates the scope of usage.",
-      "evidence": [
-        {
-          "type": "code",
-          "ref": "simulation.py:L663-L682",
-          "note": "`run_pareto_experiments` calls `run_problem_config` with `hybrid_configs=default_pareto_hybrid_configs()` but also sets `include_standard_hybrid=False, hybrid_fallback=False`, and the downstream code does not iterate over each config explicitly."
-        }
-      ]
-    },
-    {
-      "id": "XA-TAR-1-scope_overreach",
-      "target": "C-TAR-hybrid_theory_returns_omega",
-      "attack": "scope_overreach",
-      "argument": "The claim states that the `hybrid_theory` function returns a `TheoryValues` object whose `omega` field is the *optimal* tuning parameter computed by `hybrid_optimal_omega_star`.  The source code (theory.py:L120-L151) simply assigns `omega = hybrid_optimal_omega_star(...)` and returns it, but the code contains no proof, theorem, or empirical check that this `omega` is indeed optimal for the hybrid estimator.  The surrounding documentation and tests do not verify optimality, only that the function returns a value.  Therefore the claim overreaches the evidence provided by the code.",
-      "evidence": [
-        {
-          "type": "code",
-          "ref": "theory.py:L120-L151",
-          "note": "shows assignment but no optimality proof"
+          "type": "figure",
+          "ref": "Figure S2",
+          "note": "Only one high‑noise curve is plotted; no comparison across multiple high‑noise settings."
         }
       ]
     }
   ],
   "missed_items": [],
   "verified_ok": [
-    "C-TAR-ols_asymptotic",
-    "C-TAR-ols_pred_error",
-    "C-TAR-hybrid_asymptotic_normality",
-    "C-TAR-hybrid_estimator",
-    "C-TAR-computational_costs",
-    "C-TAR-hybrid_best_in_noise",
-    "C-TAR-two_stage_mm_coincide",
-    "C-TAR-geometry_effect",
-    "C-TAR-two_stage_flat_rho",
-    "C-TAR-moment_matching_improves_with_rho"
+    "C-REG-theorem-3-3",
+    "C-REG-hybrid_v_h-CODE",
+    "C-REG-_hybrid_loss_and_grad_normalized-CODE",
+    "C-REG-hybrid-omega-star-zero-if-beta-zero-CODE",
+    "C-REG-hybrid-omega-star-fallback-CODE",
+    "C-REG-mm-formula-code",
+    "C-REG-mm-fallback-code",
+    "C-CODE-predict-formula",
+    "C-CODE-mu-zero-tol-quantile",
+    "C-REG-default_pareto_hybrid_configs-CODE",
+    "C-REG-update_estimator_stats-CODE",
+    "C-CODE-hybrid-default-params",
+    "C-CODE-returned-fields"
   ],
   "disputed_resolutions": [],
   "author_question_audit": []
