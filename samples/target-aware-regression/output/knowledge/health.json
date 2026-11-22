@@ -1,35 +1,30 @@
 {
   "claims": 60,
-  "assumptions": 12,
+  "assumptions": 10,
   "by_status": {
-    "ASSERTED": 18,
-    "CODE_FACT": 16,
-    "PROVEN": 14,
-    "SHOWN": 12,
-    "ASSUMED_EXPLICIT": 11,
-    "ASSUMED_IMPLICIT": 1
+    "CODE_FACT": 24,
+    "ASSERTED": 15,
+    "PROVEN": 12,
+    "ASSUMED_EXPLICIT": 10,
+    "SHOWN": 9
   },
-  "established_share": 0.583,
+  "established_share": 0.643,
   "contested": 0,
-  "checks": 2,
+  "checks": 3,
   "checks_passed": 1,
   "evidence_problems": [],
   "missing_quotes": [],
-  "challenges": 15,
+  "challenges": 11,
   "challenges_by_resolution": {
-    "claim_narrowed": 3,
-    "to_author": 1,
-    "claim_downgraded": 7,
-    "upheld_claim": 3,
-    "open": 1
+    "claim_narrowed": 4,
+    "claim_downgraded": 5,
+    "open": 2
   },
-  "adversary_raised": 15,
-  "author_questions": 1,
-  "author_questions_by_priority": {
-    "high": 1
-  },
+  "adversary_raised": 11,
+  "author_questions": 0,
+  "author_questions_by_priority": {},
   "valid": true,
-  "validator": "VALID\nclaims: 60 {'ASSERTED': 18, 'PROVEN': 14, 'SHOWN': 12, 'CODE_FACT': 16}\nassumptions: Counter({'explicit': 11, 'implicit': 1})\nchallenges: 15 {'claim_narrowed': 3, 'to_author': 1, 'claim_downgraded': 7, 'upheld_claim': 3, 'open': 1}\nauthor questions: 1 Counter({'high': 1})",
+  "validator": "VALID\nclaims: 60 {'ASSERTED': 15, 'PROVEN': 12, 'SHOWN': 9, 'CODE_FACT': 24}\nassumptions: Counter({'explicit': 10})\nchallenges: 11 {'claim_narrowed': 4, 'claim_downgraded': 5, 'open': 2}\nauthor questions: 0 Counter()",
   "status_changes_after_adversary": 3,
   "claims_added_after_adversary": 0
 }

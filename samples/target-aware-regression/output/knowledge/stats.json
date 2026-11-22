@@ -8,49 +8,49 @@
     "tokens": 36908
   },
   "output_tokens": {
-    "transfer-card.md": 1688,
-    "reuse-checklist.md": 3497,
-    "code-map.md": 1193,
-    "method_digest.md": 3774,
-    "author-questions.md": 298,
-    "ledger.yaml": 13718
+    "transfer-card.md": 1774,
+    "reuse-checklist.md": 3603,
+    "code-map.md": 1690,
+    "method_digest.md": 3848,
+    "author-questions.md": 119,
+    "ledger.yaml": 12809
   },
   "compression": {
-    "digest_vs_source": 9.8,
-    "card_vs_source": 21.9,
-    "tokens_saved_per_read": 33134,
-    "reads_to_pay_back_build": 5.0
+    "digest_vs_source": 9.6,
+    "card_vs_source": 20.8,
+    "tokens_saved_per_read": 33060,
+    "reads_to_pay_back_build": 3.5
   },
   "spent": {
-    "build_tokens": 165952,
+    "build_tokens": 116716,
     "by_stage": {
-      "extract": 119787,
-      "challenge": 30462,
-      "adjudicate": 15703,
+      "extract": 82812,
+      "challenge": 22674,
+      "adjudicate": 11230,
       "render": 0,
       "questions": 0,
       "answer": 0,
       "grade": 0
     },
     "calls_by_stage": {
-      "extract": 32,
-      "challenge": 11,
-      "adjudicate": 4,
+      "extract": 23,
+      "challenge": 10,
+      "adjudicate": 3,
       "render": 0,
       "questions": 0,
       "answer": 0,
       "grade": 0
     },
     "by_model": {
-      "qwen/qwen3.8-27b": 11365,
-      "openai/gpt-oss-120b": 79826,
-      "openai/gpt-oss-20b": 74761
+      "qwen/qwen3.8-27b": 20826,
+      "openai/gpt-oss-20b": 49499,
+      "openai/gpt-oss-120b": 46391
     },
-    "calls": 47,
+    "calls": 36,
     "minutes_by_stage": {
-      "extract": 6.6,
-      "challenge": 1.5,
-      "adjudicate": 0.9,
+      "extract": 3.4,
+      "challenge": 1.4,
+      "adjudicate": 0.3,
       "render": null,
       "questions": null,
       "answer": null,
@@ -59,36 +59,31 @@
   },
   "ledger": {
     "claims": 60,
-    "assumptions": 12,
+    "assumptions": 10,
     "by_status": {
-      "ASSERTED": 18,
-      "CODE_FACT": 16,
-      "PROVEN": 14,
-      "SHOWN": 12,
-      "ASSUMED_EXPLICIT": 11,
-      "ASSUMED_IMPLICIT": 1
+      "CODE_FACT": 24,
+      "ASSERTED": 15,
+      "PROVEN": 12,
+      "ASSUMED_EXPLICIT": 10,
+      "SHOWN": 9
     },
-    "established_share": 0.583,
+    "established_share": 0.643,
     "contested": 0,
-    "checks": 2,
+    "checks": 3,
     "checks_passed": 1,
     "evidence_problems": [],
     "missing_quotes": [],
-    "challenges": 15,
+    "challenges": 11,
     "challenges_by_resolution": {
-      "claim_narrowed": 3,
-      "to_author": 1,
-      "claim_downgraded": 7,
-      "upheld_claim": 3,
-      "open": 1
+      "claim_narrowed": 4,
+      "claim_downgraded": 5,
+      "open": 2
     },
-    "adversary_raised": 15,
-    "author_questions": 1,
-    "author_questions_by_priority": {
-      "high": 1
-    },
+    "adversary_raised": 11,
+    "author_questions": 0,
+    "author_questions_by_priority": {},
     "valid": true,
-    "validator": "VALID\nclaims: 60 {'ASSERTED': 18, 'PROVEN': 14, 'SHOWN': 12, 'CODE_FACT': 16}\nassumptions: Counter({'explicit': 11, 'implicit': 1})\nchallenges: 15 {'claim_narrowed': 3, 'to_author': 1, 'claim_downgraded': 7, 'upheld_claim': 3, 'open': 1}\nauthor questions: 1 Counter({'high': 1})",
+    "validator": "VALID\nclaims: 60 {'ASSERTED': 15, 'PROVEN': 12, 'SHOWN': 9, 'CODE_FACT': 24}\nassumptions: Counter({'explicit': 10})\nchallenges: 11 {'claim_narrowed': 4, 'claim_downgraded': 5, 'open': 2}\nauthor questions: 0 Counter()",
     "status_changes_after_adversary": 3,
     "claims_added_after_adversary": 0
   }

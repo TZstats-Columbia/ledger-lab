@@ -579,7 +579,7 @@ class Runner(threading.Thread):
                 if self.cancel.is_set():
                     break
                 if s == "answer" and not self.p.state().get("questions_locked"):
-                    self.log("warn", "The test questions are not locked yet. Review them in the Evaluate tab, "
+                    self.log("warn", "The test questions are not locked yet. Review them in the 'Test it (optional)' tab, "
                                      "lock them, then run 'Arms answer'.")
                     break
                 prev = self.p.state()["stages"].get(s, {})
@@ -621,7 +621,7 @@ class Runner(threading.Thread):
                 finally:
                     self._save_usage()
                 if s == "questions" and not self.options.get("auto_lock"):
-                    self.log("info", "Paused: review the questions and gold answers in the Evaluate tab, "
+                    self.log("info", "Paused: review the questions and gold answers in the 'Test it (optional)' tab, "
                                      "edit what is wrong, then lock them and run the remaining steps.")
                     break
                 if s == "questions":
@@ -660,6 +660,23 @@ class Runner(threading.Thread):
 
     def _lean_card(self, name):
         return (PROMPTS / name).read_text(encoding="utf-8")
+
+    def _json_card(self, adjudicate: bool = False) -> str:
+        """The builder card cut to what a one-shot JSON call uses: statuses, rules, ids and item fields. The agent
+        parts (tools, files, notes, how to write the file) and, outside Settle, the challenge and author-question
+        fields are left out; they were repeated on every call and cost about 12K tokens a build."""
+        card = self._lean_card("lean_builder.md").split("HOW TO WRITE:")[0]
+        keep = []
+        for para in card.split("\n\n"):
+            if para.startswith(("You build a claim ledger", "Files:")):
+                continue
+            keep.append(para)
+        card = "You build a claim ledger for one paper: YAML items that separate what is established from what " \
+               "is only assumed.\n\n" + "\n\n".join(keep)
+        if not adjudicate:
+            card = "\n".join(ln for ln in card.splitlines()
+                             if not ln.startswith(("- challenge:", "- author question:")))
+        return card.strip()
 
     # ---- build stages -----------------------------------------------------------------
     def s_extract(self):
@@ -732,11 +749,8 @@ class Runner(threading.Thread):
                                       "diagnostics": []}}
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(yaml.safe_dump(head, sort_keys=False, allow_unicode=True, width=120), encoding="utf-8")
-        card = self._lean_card("lean_builder.md").split("HOW TO WRITE:")[0]
-        size, overlap = 6000, 300
-        parts = [(a, min(len(paper), a + size)) for a in range(0, len(paper), size - overlap)]
-        if len(parts) > 1 and parts[-1][1] - parts[-1][0] < 800:
-            parts.pop()                                      # a sliver already covered by the overlap
+        card = self._json_card()
+        parts = paper_parts(paper)
         for i, (a, b) in enumerate(parts):
             if i in prog["done"]:
                 continue
@@ -966,22 +980,28 @@ class Runner(threading.Thread):
             lines += [ln[:300] for ln in fp.read_text(encoding="utf-8", errors="replace").splitlines()[:10]]
         return "\n".join(lines)[:limit] or "(no checks were run)"
 
-    def _claims_index(self, limit: int = 3000) -> str:
+    def _claims_index(self, limit: int = 3000, width: int = 90) -> str:
         L = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
-        return "\n".join(f"{c.get('id')} [{c.get('status')}]: {str(c.get('text'))[:90]}"
+        return "\n".join(f"{c.get('id')} [{c.get('status')}]: {str(c.get('text'))[:width]}"
                          for c in L.get("claims") or [])[:limit]
 
     def _lean_read_code(self, box) -> str:
         """Lean extract, step 2: one call per part of each code file (with line numbers), returning CODE_FACT
         claims cited by file:line and paper-vs-code divergences."""
         code = self.p.root / "source" / "code"
-        files = sorted(code.rglob("*.py"), key=lambda f: ("plot" in f.name or "fig" in f.name, f.name)) \
-            if code.exists() else []
+        files = sorted(code.rglob("*.py"), key=lambda f: f.name) if code.exists() else []
+        plots = [f for f in files if _plotting(f)]
+        if plots and len(plots) < len(files):
+            # figure scripts restate the experiments and cost several calls; the check script and the code map
+            # still see them
+            files = [f for f in files if f not in plots]
+            self.log("info", f"code pass: skipping {len(plots)} plotting file{'s' if len(plots) > 1 else ''} "
+                             f"({', '.join(f.name for f in plots)})")
         if not files:
             return "no code"
         prog_f = self.p.k / "_code_pass.json"
         prog = json.loads(prog_f.read_text()) if prog_f.exists() else {"done": []}
-        card = self._lean_card("lean_builder.md").split("HOW TO WRITE:")[0]
+        card = self._json_card()
         parts = []
         for fp in files:
             rel = fp.relative_to(code).as_posix()
@@ -990,7 +1010,7 @@ class Runner(threading.Thread):
             for n, ln in enumerate(lines, 1):
                 cur.append(f"L{n}: {ln}")
                 size += len(ln) + 6
-                if size > 5200:
+                if size > 6400:
                     parts.append((rel, start, n, "\n".join(cur)))
                     cur, start, size = [], n + 1, 0
             if cur and parts and parts[-1][0] == rel and size < 1500:
@@ -1012,7 +1032,7 @@ class Runner(threading.Thread):
                 if prog.get("kept", 0) >= budget:
                     per = 1                                       # over budget: only the single most important item
                 ask = (f"Code part {i + 1} of {len(parts)}: source/code/{rel} lines {a}-{b}. The ledger's claims so far:\n"
-                       f"{self._claims_index(2600)}\n\nReply with ONLY a JSON object {{\"claims\": [...]}} holding 0-{per} NEW "
+                       f"{self._claims_index(1500, 70)}\n\nReply with ONLY a JSON object {{\"claims\": [...]}} holding 0-{per} NEW "
                        "claims about what this code really does that a user of the method needs (defaults, formulas, "
                        "parameters, data generation, what a function returns; the most important first): status CODE_FACT, kind design or computational, source [{\"loc\": "
                        f"\"{rel}:L<a>-L<b>\", \"quote\": \"<= 20 words of the code\"}}], evidence [{{\"type\": \"code\", "
@@ -1055,9 +1075,36 @@ class Runner(threading.Thread):
         if not (self.p.root / res_rel).exists():
             sigs = []
             for fp in sorted(code.rglob("*.py")):
-                for n, ln in enumerate(fp.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                if _plotting(fp):
+                    continue                                  # figure helpers are not what a check calls
+                src = fp.read_text(encoding="utf-8", errors="replace").splitlines()
+                for n, ln in enumerate(src, 1):
                     if ln.startswith(("def ", "class ")) or ln.startswith("    def "):
-                        sigs.append(f"{fp.relative_to(code).as_posix()}:L{n}: {ln.strip()[:110]}")
+                        head = ln.strip()
+                        if head.startswith("def ") and not head.rstrip().endswith(":"):
+                            # a signature over several lines: join it, so the script sees every argument
+                            for more in src[n:n + 25]:
+                                head += " " + more.strip()
+                                if more.rstrip().endswith(":"):
+                                    break
+                            head = re.sub(r"\(\s+", "(", re.sub(r"\s+\)", ")", re.sub(r",\s*\)", ")", head)))
+                        sig = f"{fp.relative_to(code).as_posix()}:L{n}: {head[:260]}"
+                        # what it returns, so the script does not guess shapes (a check expected an intercept
+                        # the code does not return: 21 Nov 2026, 0 of 3 checks passed)
+                        ind = len(ln) - len(ln.lstrip())
+                        for body in src[n:n + 80]:
+                            if body.strip() and len(body) - len(body.lstrip()) <= ind and not body.lstrip().startswith(")"):
+                                break
+                            if body.strip().startswith("return "):
+                                sig += f"  -> {body.strip()[7:90]}"
+                                break
+                        if ln.startswith("class "):                 # a result class: its fields give the shapes
+                            fields = [b.strip()[:60] for b in src[n:n + 14]
+                                      if re.match(r"^\s{4}\w+\s*:\s*\S", b) and "def " not in b][:8]
+                            sig += f"  fields: {'; '.join(fields)}" if fields else ""
+                        sigs.append(sig)
+            # public functions first: the private helpers would otherwise fill the space
+            sigs.sort(key=lambda x: (": def _" in x or ":     def _" in x or ": class _" in x))
             tmpl = (SKILL_DIR / "templates" / "check_template.py").read_text(encoding="utf-8")
             L = yaml.safe_load((self.p.k / "ledger.yaml").read_text(encoding="utf-8")) or {}
             central = [c for c in L.get("claims") or [] if c.get("kind") in ("theorem", "empirical", "computational")
@@ -1069,8 +1116,9 @@ class Runner(threading.Thread):
                      "authors' functions from source/code (already on sys.path), never copy them; at most 3 checks and "
                      "at most 70 lines, each check printing one JSON line with emit(); small sizes and few repetitions "
                      "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
-                     "below say. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
-                     + "\n\n# Functions in the code\n" + "\n".join(sigs)[:2600] + "\n\n# Template\n" + tmpl[:1600]}]
+                     "below say: an argument typed np.ndarray is a numpy array of the right shape (a mean vector "
+                     "np.zeros(d), a covariance np.eye(d)), never a plain number. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
+                     + "\n\n# Functions in the code (-> what each returns)\n" + "\n".join(sigs)[:4600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out, best = base, "", None
             self.step("extract", "checks", f"writing a check script for {len(central)} central claims that calls "
                       "the authors' functions", 0, 1)
@@ -1107,7 +1155,11 @@ class Runner(threading.Thread):
                 if lines:                                     # keep this run's results until a better one replaces them
                     best = (script, (self.p.root / res_rel).read_text(encoding="utf-8"))
                 (self.p.root / res_rel).unlink(missing_ok=True)
-                why = ("These checks crashed:\n" + "\n".join(crashed)[:1200]) if lines else \
+                why = ("These checks crashed:\n" + "\n".join(crashed)[:1200]
+                       + ("\nThey all fail the same way: usually an argument of the wrong type or shape (a number "
+                          "where the signature says np.ndarray, or a vector where it wants a matrix)."
+                          if len(crashed) > 1 and len({c.split('"error"')[-1][:80] for c in crashed}) == 1 else "")) \
+                    if lines else \
                     ("Running it printed no check lines. Output:\n" + out[-1200:])
                 msgs = base + [{"role": "assistant", "content": "```python\n" + script[:2500] + "\n```"},
                                {"role": "user", "content": why + "\n\nFix the calls (read the function signatures "
@@ -1191,7 +1243,7 @@ class Runner(threading.Thread):
         card = self._lean_card("lean_adversary.md").split("Write output/knowledge/adversary-round1.json")[0]
         attacks = ["evidence_gap", "scope_overreach", "paper_code_divergence", "internal_inconsistency",
                    "numerical_mismatch", "unstated_dependency", "reproducibility", "underspecified"]
-        asm = "; ".join(f"{a.get('id')}: {str(a.get('text'))[:90]}" for a in (L.get("assumptions") or []))[:1800]
+        asm = "; ".join(f"{a.get('id')}: {str(a.get('text'))[:80]}" for a in (L.get("assumptions") or []))[:1400]
         checks = self._checks_digest(1500)
         groups = [claims[i:i + 6] for i in range(0, len(claims), 6)]
         for gi, grp in enumerate(groups):
@@ -1207,8 +1259,8 @@ class Runner(threading.Thread):
                        '"claim|assumption", "text": "...", "source": "...", "proposed_status": "..."}], "verified_ok": '
                        '["<ids you attacked and could not break>"]}. At most 2 challenges, your strongest; no challenge '
                        f"without a concrete argument.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
-                       + yaml.safe_dump(grp, sort_keys=False, allow_unicode=True, width=110)[:4200]
-                       + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 700)[:4200])
+                       + _compact_claims(grp)[:3600]
+                       + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 500)[:3000])
                 got = self._json_call([{"role": "system", "content": card}, {"role": "user", "content": ask}],
                                       label="challenge")
                 seen = {c["id"] for c in prog["new_challenges"]}
@@ -1250,7 +1302,7 @@ class Runner(threading.Thread):
         with validation; then one call turns the adversary's missed items into ledger items where the text holds."""
         d = json.loads((self.p.k / "adversary-round1.json").read_text(encoding="utf-8"))
         paper = (self.p.root / "source" / "paper.txt").read_text(encoding="utf-8", errors="replace")
-        card = self._lean_card("lean_builder.md").split("HOW TO WRITE:")[0]
+        card = self._json_card(adjudicate=True)
         prog_f = self.p.k / "_adjudicate_pass.json"
         prog = json.loads(prog_f.read_text()) if prog_f.exists() else {"done": [], "missed": False}
         chs = d.get("new_challenges") or []
@@ -2085,7 +2137,10 @@ def interpret(rows: dict, health: dict | None):
         ceiling = "closed" in g and max(g.values()) - g["closed"] <= 0.1 * mx
         if ceiling:
             verdict = "inconclusive: the questions are too easy (closed book is near the top)"
-        elif g[led] >= g["summary"] + 0.05 * mx and rows[led]["overclaims"] <= rows["summary"]["overclaims"] and (
+        elif "closed" in g and g[led] <= g["closed"]:
+            # (21 Nov 2026: ledger 7, closed book 7, summary 6 was reported as "good" on a 1-point margin)
+            verdict = "weak: the ledger did no better than closed book on these questions"
+        elif g[led] >= g["summary"] + 0.1 * mx and rows[led]["overclaims"] <= rows["summary"]["overclaims"] and (
                 "raw" not in g or g[led] >= g["raw"] - 0.1 * mx):
             verdict = "good: the ledger beats the summary and stays close to the raw sources"
         elif g[led] < g["summary"]:
@@ -2170,6 +2225,70 @@ def _loc(item: dict) -> tuple[str, int, int] | None:
         if m:
             return m.group(1).removeprefix("source/code/"), int(m.group(2)), int(m.group(3) or m.group(2))
     return None
+
+
+def _compact_claims(claims: list[dict]) -> str:
+    """Claims as short records for the Attack calls: what an attacker needs, without the full YAML (the quotes
+    are in the paper excerpts sent alongside). About half the tokens of the YAML."""
+    out = []
+    for c in claims:
+        ev = ", ".join(f"{e.get('type')}:{e.get('ref')}" for e in c.get("evidence") or [] if isinstance(e, dict))
+        loc = "; ".join(str((x or {}).get("loc")) for x in (c.get("source") or [])[:2] if isinstance(x, dict))
+        row = [f"- {c.get('id')} [{c.get('kind')}, {c.get('status')}] {str(c.get('text') or '')[:320]}"]
+        if c.get("qualifier"):
+            row.append(f"  qualifier: {str(c['qualifier'])[:160]}")
+        if c.get("depends_on"):
+            row.append(f"  depends_on: {', '.join(map(str, c['depends_on']))}")
+        row.append(f"  source: {loc or 'none'} | evidence: {ev or 'none'}")
+        out.append("\n".join(row))
+    return "\n".join(out)
+
+
+def _plotting(f: Path) -> bool:
+    """A file that only draws figures: by name, or by mostly plotting calls."""
+    n = f.name.lower()
+    if any(w in n for w in ("plot", "figure", "fig_", "viz", "visual")):
+        return True
+    try:
+        t = f.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return t.count("plt.") + t.count("ax.") + t.count("axes[") > 25 and "def " in t and "fit" not in t
+
+
+REF_HEAD = re.compile(r"\n\s*\f?\s*(References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works Cited)\s*\n")
+AFTER_REFS = re.compile(r"\n\s*\f?\s*(?:\d+\s+)?(Supplement\w*|Appendix|APPENDIX|Appendices|Proofs?|Technical [A-Z]\w+|"
+                        r"Additional [A-Z]\w+|[A-H](?:\.\d+)?\s+[A-Z][a-z]+[^\n]{0,60})\s*\n")
+
+
+def reference_span(paper: str) -> tuple[int, int] | None:
+    """Where the reference list sits, if it is in the back half: from its heading to the next appendix or
+    supplement heading (or the end). Proofs after the references are kept."""
+    heads = [m for m in REF_HEAD.finditer(paper) if m.start() > len(paper) * 0.35]
+    if not heads:
+        return None
+    a = heads[-1].start()
+    m = AFTER_REFS.search(paper, heads[-1].end())
+    b = m.start() if m else len(paper)
+    return (a, b) if b - a > 500 else None
+
+
+def paper_parts(paper: str, size: int = 7000, overlap: int = 300) -> list[tuple[int, int]]:
+    """Character ranges to read, in the paper's own offsets, skipping the reference list."""
+    spans = [(0, len(paper))]
+    ref = reference_span(paper)
+    if ref:
+        spans = [(0, ref[0]), (ref[1], len(paper))]
+    parts = []
+    for lo, hi in spans:
+        if hi - lo < 200:
+            continue
+        sp = [(a, min(hi, a + size)) for a in range(lo, hi, size - overlap)]
+        if len(sp) > 1 and sp[-1][1] - sp[-1][0] < 1200:
+            sp.pop()
+            sp[-1] = (sp[-1][0], hi)                         # fold a sliver into the span's last part
+        parts += sp
+    return parts
 
 
 def write_kit(p: Project) -> list[str]:
@@ -2262,6 +2381,10 @@ def run_stats(p: Project) -> dict:
     usage = st.get("usage") or {}
     stage_tok = {s: (usage.get(s) or {}).get("prompt", 0) + (usage.get(s) or {}).get("completion", 0) for s in STAGES}
     stage_calls = {s: (usage.get(s) or {}).get("calls", 0) for s in STAGES}
+    for k, v in usage.items():                       # the answer stage records per arm, and the arms' own build
+        if k.startswith("answer:") or k == "arm-build":
+            stage_tok["answer"] += v.get("prompt", 0) + v.get("completion", 0)
+            stage_calls["answer"] += v.get("calls", 0)
     models = {k.split(":", 1)[1]: v.get("prompt", 0) + v.get("completion", 0) for k, v in usage.items()
               if k.startswith("model:")}
     src_tok = _tokens(paper_chars + code_chars)
@@ -2356,6 +2479,8 @@ def estimate_run(p: Project, stages: list[str], options: dict, lean: bool = True
     code = p.root / "source" / "code"
     code_chars = sum(f.stat().st_size for f in code.rglob("*.py")) if code.exists() else 0
     n_code = len(list(code.rglob("*.py"))) if code.exists() else 0
+    read_chars = sum(f.stat().st_size for f in code.rglob("*.py") if not _plotting(f)) if code.exists() else 0
+    n_parts = len(paper_parts(src.read_text(encoding="utf-8", errors="replace"))) if src.exists() else chars // 6700 + 1
     n = int(options.get("n_questions") or 10)
     arms = len(options.get("arms") or ["closed", "summary", "ledger"])
     L = {}
@@ -2366,10 +2491,12 @@ def estimate_run(p: Project, stages: list[str], options: dict, lean: bool = True
             L = {}
     claims = len(L.get("claims") or []) or max(20, chars // 1500)
     est = {
-        "extract": int((chars / 5700 + code_chars / 5000 + 4) * CALL),
-        "challenge": int(-(-claims // 6) * CALL * 1.1),
-        "adjudicate": int((-(-claims // 6) * 2 / 4 + 1) * CALL),
-        "render": 0,
+        # per-call costs measured on 21 Nov 2026 (target-aware paper, 77K characters, 6 code files): read and
+        # check about 3.6K a call, attack 2.4K a group, settle 3.5K a group, the transfer card 3.5K
+        "extract": int((n_parts + read_chars / 6000 + 3) * 3600) if read_chars else int((n_parts + 1) * 3600),
+        "challenge": int(-(-claims // 6) * 2400),
+        "adjudicate": int((-(-claims // 6) * 2 / 4 + 1) * 3500),
+        "render": 3500,
         "questions": int((chars / 9000 + n_code + 1) * CALL),
         "answer": int(arms * -(-n // 2) * CALL * 0.9 + (min(chars, 220000) / 11000 + 2) * CALL),
         "grade": int(-(-n // 2) * CALL * 0.8),

@@ -1,2 +1,3 @@
-{"check": "check_ols_mse", "claims": ["C-TAR-ols_mse"], "pass": false, "result": {"mse_emp": 0.0035558630097547324, "mse_theo": 0.01875}}
-{"check": "check_hybrid_omega", "claims": ["C-TAR-hybrid_asymptotic_normality"], "pass": true, "result": {"omega": 513.9835643091436}}
+{"check": "S1_two_stage_near_hybrid", "claims": ["C-REG-two-stage-nearly-matches-hybrid"], "pass": false, "result": {"hybrid_mse": 0.009689241786989988, "two_stage_mse": 2.279302298681781, "rel_diff": 234.2405223019889}}
+{"check": "S2_mm_beats_ols", "claims": ["C-REG-MM-improves-OLS"], "pass": false, "result": {"sigma_eps_sq": 0.25, "2betaTQinvbeta": 4.0, "condition_holds": 1.0, "ols_mse": 0.24223104467475004, "mm_mse": 0.7713550035231813, "mm_better": false}}
+{"check": "S3_theorem_3_3_normality", "claims": ["C-REG-theorem-3-3"], "pass": true, "result": {"emp_cov": [[0.036469463682675306, -0.00014809014461552415], [-0.00014809014461552415, 0.041494648485219415]], "theo_cov": [[0.02520231213872833, 0.005549132947976879], [0.005549132947976879, 0.03791907514450868]], "fro_diff": 0.014305597875048927}}

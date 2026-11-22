@@ -1,8 +1,8 @@
 {
-  "id": "20261114-200118-a4e5",
+  "id": "20261121-193637-2ca9",
   "name": "Target-aware linear regression (sample run)",
   "title_guess": "Target-Aware Linear Regression",
-  "created": "2026-11-14T20:01:19",
+  "created": "2026-11-21T19:36:38",
   "paper_url": "https://arxiv.org/abs/2606.22775",
   "code_url": "https://github.com/TZstats-Columbia/target-aware-linear-regression",
   "commit": "ab25485",
@@ -12,89 +12,89 @@
   "stages": {
     "extract": {
       "status": "done",
-      "started": "2026-11-14T20:01:19",
+      "started": "2026-11-21T19:36:39",
       "error": null,
       "was_paused": false,
-      "ended": "2026-11-14T20:07:55",
-      "minutes": 6.6,
-      "summary": "60 claims, 12 assumptions, 1/2 checks passed, valid=True. Frozen as ledger-v1.yaml. Agent: 41 claims and 12 assumptions from the text; 19 code claims from 5 files; 1/2 checks passed"
+      "ended": "2026-11-21T19:40:05",
+      "minutes": 3.4,
+      "summary": "60 claims, 10 assumptions, 1/3 checks passed, valid=True. Frozen as ledger-v1.yaml. Agent: 36 claims and 10 assumptions from the text; 24 code claims from 4 files; 1/3 checks passed"
     },
     "challenge": {
       "status": "done",
-      "started": "2026-11-14T20:07:56",
+      "started": "2026-11-21T19:40:05",
       "error": null,
       "was_paused": false,
-      "ended": "2026-11-14T20:09:25",
-      "minutes": 1.5,
-      "summary": "15 new challenges, 0 disputed resolutions, 0 missed items, 0 author question audit, 10 verified ok. Agent: lean adversary over 10 claim groups"
+      "ended": "2026-11-21T19:41:29",
+      "minutes": 1.4,
+      "summary": "11 new challenges, 0 disputed resolutions, 0 missed items, 0 author question audit, 13 verified ok. Agent: lean adversary over 10 claim groups"
     },
     "adjudicate": {
       "status": "done",
-      "started": "2026-11-14T20:09:25",
+      "started": "2026-11-21T19:41:29",
       "error": null,
       "was_paused": false,
-      "ended": "2026-11-14T20:10:18",
-      "minutes": 0.9,
-      "summary": "15 challenges {'claim_narrowed': 3, 'to_author': 1, 'claim_downgraded': 7, 'upheld_claim': 3, 'open': 1}, 1 author questions, 3 status changes. Agent: lean adjudication: 15 challenges in 4 groups, 26 items written"
+      "ended": "2026-11-21T19:41:46",
+      "minutes": 0.3,
+      "summary": "11 challenges {'claim_narrowed': 4, 'claim_downgraded': 5, 'open': 2}, 0 author questions, 3 status changes. Agent: lean adjudication: 11 challenges in 3 groups, 19 items written"
     },
     "render": {
       "status": "done",
-      "started": "2026-11-14T20:10:18",
+      "started": "2026-11-21T19:41:46",
       "error": null,
       "was_paused": false,
-      "ended": "2026-11-14T20:11:35",
-      "minutes": 1.3,
-      "summary": "transfer card filled (7 sections); transfer-card.md, reuse-checklist.md, code-map.md, method_digest.md, author-questions.md, ledger.yaml written. 58% of items established, 0 contested."
+      "ended": "2026-11-21T19:42:09",
+      "minutes": 0.4,
+      "summary": "transfer card filled (7 sections); transfer-card.md, reuse-checklist.md, code-map.md, method_digest.md, author-questions.md, ledger.yaml written. 64% of items established, 0 contested."
     }
   },
   "usage": {
     "extract": {
-      "prompt": 95337,
-      "completion": 24450,
-      "calls": 32,
-      "usd": 0.028642650000000002
+      "prompt": 63943,
+      "completion": 18869,
+      "calls": 23,
+      "usd": 0.029887750000000005
     },
     "_total": {
-      "prompt": 136599,
-      "completion": 36869,
-      "calls": 49,
-      "usd": 0.057058075
+      "prompt": 93220,
+      "completion": 27362,
+      "calls": 37,
+      "usd": 0.047554300000000015
     },
     "model:qwen/qwen3.8-27b": {
-      "prompt": 15068,
-      "completion": 3813,
-      "calls": 6,
-      "usd": 0.0273064
-    },
-    "model:openai/gpt-oss-120b": {
-      "prompt": 58790,
-      "completion": 21036,
-      "calls": 21,
-      "usd": 0.0214401
+      "prompt": 17419,
+      "completion": 3407,
+      "calls": 8,
+      "usd": 0.0275632
     },
     "model:openai/gpt-oss-20b": {
-      "prompt": 62741,
-      "completion": 12020,
-      "calls": 22,
-      "usd": 0.008311575
+      "prompt": 40434,
+      "completion": 9065,
+      "calls": 16,
+      "usd": 0.00575205
+    },
+    "model:openai/gpt-oss-120b": {
+      "prompt": 35367,
+      "completion": 14890,
+      "calls": 13,
+      "usd": 0.014239049999999996
     },
     "challenge": {
-      "prompt": 25730,
-      "completion": 4732,
-      "calls": 11,
-      "usd": 0.008793875
+      "prompt": 19565,
+      "completion": 3109,
+      "calls": 10,
+      "usd": 0.009546025000000001
     },
     "adjudicate": {
-      "prompt": 9524,
-      "completion": 6179,
-      "calls": 4,
-      "usd": 0.00878315
+      "prompt": 6938,
+      "completion": 4292,
+      "calls": 3,
+      "usd": 0.007049225000000001
     },
     "render": {
-      "prompt": 6008,
-      "completion": 1508,
-      "calls": 2,
-      "usd": 0.010838400000000002
+      "prompt": 2774,
+      "completion": 1092,
+      "calls": 1,
+      "usd": 0.0010712999999999999
     }
   },
   "running": false,
@@ -116,11 +116,11 @@
   },
   "sample_summary": {
     "claims": 60,
-    "assumptions": 12,
-    "challenges": 15,
-    "established_pct": 58,
-    "compression": 9.8,
-    "build_tokens": 173468,
-    "minutes": 10.3
+    "assumptions": 10,
+    "challenges": 11,
+    "established_pct": 64,
+    "compression": 9.6,
+    "build_tokens": 120582,
+    "minutes": 5.5
   }
 }

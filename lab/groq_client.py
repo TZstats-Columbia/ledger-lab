@@ -322,8 +322,10 @@ class Router:
         `raw` is the unscaled prompt estimate; each model's need is raw x its learned scale + the completion cap.
         Models whose replies were capped below `min_out` (qwen's output limit) are used only if nothing else is."""
         # A model whose replies Groq capped (qwen's output-per-minute limit) is used only when the cap still fits
-        # the reply this model usually gives, or when every other lane would wait more than 20 s anyway.
-        fits = {m: _OUT_CAP.get(m, 1 << 30) >= min(min_out or cap, book_out(m, cap)) for m in self.models}
+        # the reply this model usually gives, or when every other lane would wait more than 8 s anyway.
+        # (the cap is compared with the usual reply plus 20%; comparing with the booking, 1.5x, left qwen idle
+        # for whole builds once its cap had dropped to about 1,000 tokens: 21 Nov 2026, 3 of 39 calls)
+        fits = {m: _OUT_CAP.get(m, 1 << 30) >= min(min_out or cap, int(1.2 * _OUT.get(m, 900))) for m in self.models}
         if min_out and any(fits.values()) and not all(fits.values()):
             keep = [ln for ln in self.lanes if fits[ln[1]]]
             full, self.lanes = self.lanes, keep
@@ -331,7 +333,7 @@ class Router:
                 got = self.pick(raw, cap)
             finally:
                 self.lanes = full
-            if got[0] is not None or got[1] < 20:
+            if got[0] is not None or got[1] < 8:
                 return got
         q = load_quota()
         now, waits, ready = time.time(), [], []
@@ -633,6 +635,11 @@ class Groq:
                                       "estimated) is larger than the minute limit.")
             if r.status_code == 400 and json_mode and "json" in r.text.lower():
                 json_mode = False                         # some models refuse JSON mode; ask in plain text instead
+                continue
+            if r.status_code == 400 and "called a tool" in r.text.lower() and attempt < 4:
+                # gpt-oss sometimes tries a tool call in a request that offers none; Groq refuses it with HTTP 400
+                # ("Tool choice is none, but model called a tool"). A resend usually answers (21 Nov 2026).
+                temperature = max(0.1, temperature - 0.1)
                 continue
             if r.status_code == 400 and "reasoning" in r.text.lower() and "reasoning_effort" in body:
                 effort = "medium"
