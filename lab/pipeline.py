@@ -15,6 +15,7 @@ import datetime as dt
 import hashlib
 import io
 import json
+import math
 import os
 import random
 import re
@@ -447,8 +448,9 @@ class Runner(threading.Thread):
                                     router=Router([self.model], log=self.log), max_tokens=4000)
             pinned = self.options.get("eval_rotation") == "pinned"
             self.eval_models = [self.model] if pinned else models
-            self.log("info", f"lean mode (free plan), {nkeys} key{'s' if nkeys > 1 else ''}: requests alternate "
-                             f"across {', '.join(models)}"
+            self.log("info", f"free plan, {nkeys} key{'s' if nkeys > 1 else ''}: the work is split into small requests "
+                             f"that take turns on {', '.join(short_model(m) for m in models)}, so each stays under "
+                             "Groq's per-minute limit"
                              + ("" if not any(s in self.stages for s in EVAL_STAGES) else
                                 (f"; answers pinned to {self.model}" if pinned else
                                  "; in the test, each question batch is answered by one model, the same in every arm, "
@@ -492,7 +494,9 @@ class Runner(threading.Thread):
         if not est["total"]:
             return
         cap = capacity_today(self.key, self.client.router.models)
-        line = (f"plan: about {est['total'] // 1000}K tokens for " + ", ".join(
+        # one free key moves about 22K tokens a minute across its three models (21-22 Nov 2026 runs)
+        mins = max(1, math.ceil(est["total"] / (22000 * max(1, cap["keys"]))))
+        line = (f"plan: about {mins} minute{'s' if mins != 1 else ''} and {est['total'] // 1000}K tokens for " + ", ".join(
             f"{STAGE_TITLES[s].lower()} {v // 1000}K" for s, v in est["stages"].items() if v)
                 + f". Today's free budget left: about {cap['left'] // 1000}K across {cap['keys']} key(s) x "
                   f"{len(self.client.router.models)} models, as far as this app can count (use of the same key "
@@ -811,7 +815,9 @@ class Runner(threading.Thread):
                     if not got:
                         note = "the reply was not a JSON object"
                         msgs = base + [{"role": "assistant", "content": text[:1500]},
-                                       {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
+                                       {"role": "user", "content": "That was not a JSON object. You have no tools here: do not "
+                                                       "call any, everything you need is in the message above. Reply "
+                                                       "with the JSON only."}]
                         continue
                     for sec in ("assumptions", "claims"):
                         items = [x for x in (got.get(sec) or []) if isinstance(x, dict) and x.get("id")]
@@ -939,7 +945,9 @@ class Runner(threading.Thread):
             self.log("debug", f"{label}: {m.get('_model')} reply was not JSON (finish {m.get('_finish')}, "
                               f"{len(text)} chars): {text[:160]!r}")
             msgs = base + [{"role": "assistant", "content": text[:1200]},
-                           {"role": "user", "content": "That was not a JSON object. Reply with the JSON only."}]
+                           {"role": "user", "content": "That was not a JSON object. You have no tools here: do not "
+                                                       "call any, everything you need is in the message above. Reply "
+                                                       "with the JSON only."}]
         # (21 Nov 2026: with gpt-oss out for the day, qwen's 800-token replies were cut off on every Attack group,
         # and each group was reported as "nothing broke")
         why = "the replies were cut off by the model's reply limit" if m.get("_finish") == "length" \
@@ -1299,7 +1307,7 @@ class Runner(threading.Thread):
             self.log("warn", f"checks that failed (no status changed): {', '.join(failed[:8])}")
         if crashed:
             self.log("warn", f"checks that crashed before testing anything (no status changed): "
-                             f"{', '.join(crashed[:8])}; run Read and check again to retry them")
+                             f"{', '.join(crashed[:8])}. A crash says nothing about the claim it meant to test")
         self.step("extract", "checks", f"ran the checks: {sum(r['pass'] for r in res.values())} of {len(res)} passed"
                   + (f", {len(crashed)} crashed" if crashed else ""),
                   1, 1, [{"sec": "check", "id": k, "status": "passed" if r["pass"] else "crashed" if _crashed(r) else "failed",
@@ -1416,7 +1424,8 @@ class Runner(threading.Thread):
                        '"proof|figure|table|code|check", "ref": "...", "note": "..."}]}], "missed_items": [{"kind": '
                        '"claim|assumption", "text": "...", "source": "...", "proposed_status": "..."}], "verified_ok": '
                        '["<ids you attacked and could not break>"]}. At most 2 challenges, your strongest; no challenge '
-                       f"without a concrete argument. Two rules: a claim the paper proves (see the proof headings below) is not an evidence gap because its proof is not in the excerpt; and the check results are short scripts a model wrote and ran once with one seed, so a failed check is a lead to name, never on its own a reason to doubt a proved result.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
+                       f"without a concrete argument. You have no tools in this step (no files, no shell): everything you need "
+                       "is below. Two rules: a claim the paper proves (see the proof headings below) is not an evidence gap because its proof is not in the excerpt; and the check results are short scripts a model wrote and ran once with one seed, so a failed check is a lead to name, never on its own a reason to doubt a proved result.\n\nAssumptions in the ledger: {asm}\n\nCheck results:\n{checks}\n\n# Claims\n"
                        + _compact_claims(grp)[:3600]
                        + "\n\n# Paper text around their quotes\n" + self._snippets(grp, paper, 500)[:3000]
                        + "\n\n# Proofs in the paper\n" + (self._proofs(grp, paper) or "(no proof headings found)"))
@@ -2590,6 +2599,10 @@ def _label(kind: str, num: str) -> str:
     return f"{kind} {num.rstrip('.')}"
 
 
+def short_model(m: str) -> str:
+    return str(m).split("/")[-1]
+
+
 def _spread(items: list, k: int) -> list:
     """k items evenly spaced through the list (all of them if there are no more than k)."""
     if len(items) <= k:
@@ -2768,7 +2781,8 @@ def stage_story(p: Project, stage: str) -> dict | None:
         top = Counter(c.get("attack") for c in chs).most_common(2)
         text = (f"A second agent tried to break the ledger, a few claims at a time. It raised {len(chs)} challenge{'s' if len(chs) != 1 else ''}"
                 + (f" (mostly {' and '.join(str(a).replace('_', ' ') for a, _ in top)})" if top else "")
-                + f" and could not break {len(d.get('verified_ok') or [])} claims it attacked.")
+                + (f", and found nothing to challenge in {len(d['verified_ok'])} claims it attacked."
+                   if d.get("verified_ok") else "."))
         return {"text": text, "numbers": {"challenges": len(chs), "verified": len(d.get("verified_ok") or [])}}
     if stage == "adjudicate":
         r = h.get("challenges_by_resolution") or {}

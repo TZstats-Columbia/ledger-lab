@@ -12,6 +12,41 @@ const chipClass = (s) => {
   if (["CONTESTED", "claim_downgraded", "failed", "crashed"].includes(s)) return "cont";
   return "auth";
 };
+// what each ledger code means, for chips and their tooltips (students meet these codes in the Ledger tab too)
+const MEANS = {
+  PROVEN: ["proved", "PROVEN: the paper proves it"], SHOWN: ["shown", "SHOWN: a figure, table or experiment in the paper shows it"],
+  MEASURED: ["checked", "MEASURED: a check that ran the authors' code confirms it"], DERIVED: ["derived", "DERIVED: follows from other ledger items"],
+  CODE_FACT: ["in the code", "CODE_FACT: what the authors' code actually does, with file and line"],
+  ASSERTED: ["stated", "ASSERTED: the paper says it but gives no proof or evidence here"],
+  ASSUMED_EXPLICIT: ["assumption", "ASSUMED_EXPLICIT: an assumption the paper states"],
+  ASSUMED_IMPLICIT: ["hidden assumption", "ASSUMED_IMPLICIT: an assumption the paper relies on without stating it"],
+  CONTESTED: ["contested", "CONTESTED: a challenge against it is unresolved"],
+  upheld_claim: ["claim stands", "upheld_claim: the challenge failed; the claim stands as written"],
+  claim_narrowed: ["claim narrowed", "claim_narrowed: the claim is true only in a narrower form, now written that way"],
+  claim_downgraded: ["claim weakened", "claim_downgraded: the evidence is weaker than the claim's label; it gets a weaker status"],
+  open: ["left open", "open: the paper and code cannot settle the challenge either way"],
+  to_author: ["ask the authors", "to_author: only the authors can settle it; a question for them is recorded"],
+  passed: ["passed", "the check ran the authors' code and the claim held"], failed: ["failed", "the check ran and the claim did not hold (a model wrote the check, so read it)"],
+  crashed: ["crashed", "the check script broke before testing anything; this says nothing about the claim"],
+  evidence_gap: ["missing evidence", "evidence_gap: the claim has less support than its label says"],
+  scope_overreach: ["overreach", "scope_overreach: the claim says more than the evidence covers"],
+  paper_code_divergence: ["paper vs code", "paper_code_divergence: the code does something different from the paper"],
+  internal_inconsistency: ["inconsistent", "internal_inconsistency: two parts of the paper disagree"],
+  numerical_mismatch: ["numbers differ", "numerical_mismatch: a number does not match what the code or a check gives"],
+  unstated_dependency: ["unstated dependency", "unstated_dependency: it needs something the paper does not say"],
+  reproducibility: ["reproducibility", "reproducibility: it may not be possible to reproduce as described"],
+  underspecified: ["underspecified", "underspecified: too vague to check"],
+};
+const chipHtml = (code) => {
+  const m = MEANS[code];
+  return `<span class="chip ${chipClass(code)}" title="${esc(m ? m[1] : code)}">${esc(m ? m[0] : String(code || "").replace(/_/g, " "))}</span>`;
+};
+// cut long item text at a word, not mid-word
+const clip = (t, n = 170) => { t = String(t || ""); if (t.length <= n) return t; const c = t.slice(0, n); return c.slice(0, Math.max(c.lastIndexOf(" "), n - 30)) + "…"; };
+function closeSide() {
+  $("#side")?.classList.remove("open");
+  $("#sideToggle")?.setAttribute("aria-expanded", "false");
+}
 const fmtK = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 100000 ? 0 : 1) + "K" : String(n ?? 0));
 const short = (m) => String(m || "").replace("openai/", "").replace("qwen/", "");
 
@@ -83,7 +118,14 @@ async function init() {
   $("#key").oninput = () => { store.set("key", $("#key").value.trim()); keyPill(); };
   keyPill();
   $("#checkKey").onclick = checkKey;
-  $("#newBtn").onclick = () => showHome();
+  $("#newBtn").onclick = () => { closeSide(); showHome(); };
+  // narrow screens: the projects list and budget fold behind one button, and close once something is picked
+  $("#sideToggle").onclick = () => {
+    const open = !$("#side").classList.contains("open");
+    $("#side").classList.toggle("open", open);
+    $("#sideToggle").setAttribute("aria-expanded", String(open));
+  };
+  $("#projects").addEventListener("click", closeSide);
   $("#vClose").onclick = () => $("#viewer").close();
   await loadProjects();
   renderQuota(); scheduleQuota(false);
@@ -118,7 +160,7 @@ async function checkKey() {
     const tpm = keyInfo.tpm ? `${(keyInfo.tpm / 1000).toFixed(0)}K tokens/min` : "limit unknown";
     if (!keyInfo.model_available) return keyPill(`model not on this key`, "bad");
     const nk = keyInfo.keys > 1 ? ` · ${keyInfo.keys} keys` : "";
-    keyPill(keyInfo.free_tier_likely ? `free plan (${tpm}${nk}): lean mode` : `OK · ${tpm}${nk}`, keyInfo.free_tier_likely ? "warn" : "ok");
+    keyPill(keyInfo.free_tier_likely ? `free plan (${tpm}${nk}): runs in small steps` : `OK · ${tpm}${nk}`, keyInfo.free_tier_likely ? "warn" : "ok");
   } catch (e) { keyPill(e.message.slice(0, 60), "bad"); }
   renderQuota(); leanArms();
 }
@@ -222,9 +264,14 @@ async function openProject(pid, opts = {}) {
   $("#main").innerHTML = ""; $("#main").append($("#tpl-project").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.toggle("on", li.dataset.id === pid));
   $$("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+  $$("#kitTabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.sub)));
   $("#buildBtn").onclick = () => run(CFG.build_stages);
   $("#stopBtn").onclick = async () => { await api(`/api/projects/${pid}/stop`, { method: "POST" }); };
-  $("#showThink").onchange = () => $("#feed").classList.toggle("nothink", !$("#showThink").checked);
+  $("#showThink").onchange = () => {
+    $("#feed").classList.toggle("nothink", !$("#showThink").checked);
+    if (!$("#showThink").checked && $("#nowThink")) $("#nowThink").hidden = true;
+  };
+  $("#feed").classList.toggle("nothink", !$("#showThink").checked);
   $("#showRaw").onchange = () => { $("#log").hidden = !$("#showRaw").checked; $("#feed").hidden = $("#showRaw").checked; };
   $("#optGrader").innerHTML = `<option value="">none</option>` + CFG.models.map((m) => `<option>${m}</option>`).join("");
   $("#optArms").innerHTML = "Arms for the optional test: " + Object.entries(CFG.arms).map(([a, l]) =>
@@ -317,6 +364,13 @@ async function refresh() {
   renderHeader(); syncFlowWithState(); updateCounters();
   const active = $("#tabs button.on")?.dataset.tab;
   if (active && active !== "activity") showTab(active);
+  // a finished build opens on its kit: that is what the student came for
+  const finished = !STATE.running && CFG.build_stages.every((x) => (STATE.stages[x] || {}).status === "done");
+  document.body.classList.toggle("finished", finished);   // narrow screens fold the step cards away
+  if (!LIVE.openedOnce) {
+    LIVE.openedOnce = true;
+    if (finished && !STATE.sample) showTab("kit");
+  }
 }
 
 function banner(html, cls = "") {
@@ -355,7 +409,7 @@ function renderHeader() {
 // ------------------------------------------------------------------ the flow diagram
 function buildFlow() {
   $("#flow").innerHTML = NODES.map((n, k) => `
-    <div class="node pending" id="node-${n.id}">
+    <div class="node pending" id="node-${n.id}" title="${esc(n.what)}">
       <div class="nh"><span class="num" data-n="${k + 1}">${k + 1}</span><span class="nt">${n.title}</span><span class="ns"></span></div>
       <div class="nw">${n.what}</div>
       <div class="nbar"><div class="nfill"></div></div>
@@ -447,13 +501,20 @@ function syncFlowWithState() {
 // ------------------------------------------------------------------ counters
 const COUNTERS = [
   ["claims", "claims"], ["assumptions", "assumptions"], ["checks", "checks passed"], ["challenges", "challenges"],
-  ["tokens", "tokens used"], ["elapsed", "elapsed"],
 ];
+const LIVE_LINE = { tokens: "", elapsed: "" };
 function buildCounters() {
   $("#counters").innerHTML = COUNTERS.map(([k, l]) => `<div class="ctr" id="ctr-${k}"><div class="v">0</div><div class="l">${l}</div></div>`).join("");
 }
 const REDUCED = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function setCtr(k, v) {
+  if (k in LIVE_LINE) {                         // elapsed time and tokens: one quiet line under the project name
+    LIVE_LINE[k] = v;
+    const el = $("#pLive");
+    if (el) el.textContent = `${LIVE_LINE.elapsed || "0:00"} ${STATE?.running ? "elapsed" : "to build"} · ${LIVE_LINE.tokens || 0} tokens`
+      + (STATE?.plan?.estimate?.total && STATE?.running ? ` of about ${fmtK(STATE.plan.estimate.total)} planned` : "");
+    return;
+  }
   const el = $(`#ctr-${k} .v`);
   if (!el || el.dataset.v === String(v)) return;
   const from = parseFloat(el.dataset.v), to = parseFloat(v);
@@ -569,6 +630,7 @@ function handle(d) {
     return;
   }
   if (d.kind === "step") {
+    if ($("#nowThink")) $("#nowThink").hidden = true;      // a note belongs to the step it was written in
     const node = PHASE_NODE[data.phase];
     if (node) {
       const order = NODES.map((n) => n.id);
@@ -607,8 +669,8 @@ function handle(d) {
       setNow(d.msg.charAt(0).toUpperCase() + d.msg.slice(1), data.where);
     }
     const tag = NODES.find((n) => n.id === node)?.tag || "STEP";
-    const items = (data.items || []).map((x) => `<li><span class="chip ${chipClass(x.status)}">${esc(x.change && x.change !== "new" ? x.change : x.status || x.sec)}</span>
-      <code>${esc(x.id)}</code>${x.target ? ` <span class="muted">on ${esc(x.target)}</span>` : ""} ${esc(x.text)}</li>`).join("")
+    const items = (data.items || []).map((x) => `<li>${chipHtml(x.change && x.change !== "new" ? x.change : x.status || x.sec)}
+      <code>${esc(x.id)}</code>${x.target ? ` <span class="muted">on ${esc(x.target)}</span>` : ""} ${esc(clip(x.text))}</li>`).join("")
       + (data.more ? `<li class="muted">…and ${data.more} more</li>` : "");
     addFeed(`<div class="ev step"><span class="tag t-${(node || "x")}">${tag}</span><div class="body"><div class="msg">${esc(d.msg)}</div>${items ? `<ul class="items">${items}</ul>` : ""}</div></div>`, d);
     return;
@@ -616,7 +678,7 @@ function handle(d) {
   if (d.kind === "think") {
     LIVE.think = { text: d.msg, model: data.model };
     const nt = $("#nowThink");
-    if (nt) { nt.hidden = false; nt.innerHTML = `<span class="tag t-think">THINKING</span> <b>${esc(short(data.model))}</b> ${esc(d.msg)}`; }
+    if (nt && $("#showThink")?.checked) { nt.hidden = false; nt.innerHTML = `<span class="tag t-think">THINKING</span> <b>${esc(short(data.model))}</b> ${esc(d.msg)}`; }
     addFeed(`<div class="ev think"><span class="tag t-think">THINK</span><div class="body"><span class="muted">${esc(short(data.model))}${data.what ? " · " + esc(data.what) : ""}:</span> ${esc(d.msg)}</div></div>`, d);
     return;
   }
@@ -629,7 +691,10 @@ function handle(d) {
       LIVE.waits = 1; LIVE.waitSecs = secs;
       LIVE.waitEl = addFeed(`<div class="ev wait">${waitHtml(d.msg)}</div>`, d);
     }
-    setNow(`Waiting for Groq's rate limit: ${d.msg}`);
+    const s_ = Math.round(secs);
+    setNow(/out of today's tokens/.test(d.msg)
+      ? `Pausing ${s_ ? s_ + " s" : "briefly"}. One model has used up today's free budget on this key, so the build carries on with the others, a little slower.`
+      : `Pausing ${s_ ? s_ + " s" : "briefly"} for Groq's free-plan speed limit (about 8K tokens a minute per model). This is normal; the build resumes on its own.`);
     return;
   }
   if (d.kind === "result") {
@@ -718,9 +783,18 @@ async function run(stages) {
 }
 
 // ------------------------------------------------------------------ tabs
+const KIT_SUBS = ["card", "checklist", "codemap", "more", "overview"];
 function showTab(t) {
+  let sub = null;
+  if (KIT_SUBS.includes(t)) { sub = t; t = "kit"; }
+  if (t === "kit") sub = sub || $("#kitTabs button.on")?.dataset.sub || "card";
   $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
   $$(".tab").forEach((s) => s.classList.toggle("on", s.id === "tab-" + t));
+  if (sub) {
+    $$("#kitTabs button").forEach((b) => b.classList.toggle("on", b.dataset.sub === sub));
+    $$("#tab-kit .sub").forEach((s) => s.classList.toggle("on", s.id === "tab-" + sub));
+    t = sub;
+  }
   ({ overview: tabOverview, card: () => tabMd("card", "transfer-card.md", "The transfer card"),
      checklist: () => tabMd("checklist", "reuse-checklist.md", "The reuse checklist"),
      codemap: () => tabMd("codemap", "code-map.md", "The code map"), ledger: tabLedger, more: tabMore,
@@ -815,7 +889,7 @@ async function tabLedger(which = "ledger.yaml") {
   const draw = () => {
     const st = $("#lStatus").value, q = $("#lSearch").value.toLowerCase();
     $("#lRows").innerHTML = items.filter((x) => (!st || x.status === st) && (!q || (x.id + " " + x.text).toLowerCase().includes(q)))
-      .map((x) => `<tr><td class="id">${esc(x.id)}</td><td><span class="chip ${chipClass(x.status)}">${esc(x.status)}</span></td>
+      .map((x) => `<tr><td class="id">${esc(x.id)}</td><td><span class="chip ${chipClass(x.status)}" title="${esc((MEANS[x.status] || [])[1] || "")}">${esc(x.status)}</span></td>
         <td class="small muted">${esc(x.kind || x._k)}</td><td>${esc(x.text)}${x.qualifier ? `<div class="small muted">${esc(x.qualifier)}</div>` : ""}</td></tr>`).join("");
   };
   $("#lStatus").onchange = draw; $("#lSearch").oninput = draw; draw();
