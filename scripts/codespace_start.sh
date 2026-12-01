@@ -11,8 +11,15 @@ pid=$(cat "$pidfile" 2>/dev/null)
 [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && exit 0
 if ! python -c "import yaml, fastapi, uvicorn, sse_starlette, jsonschema, pypdf, requests" 2>/dev/null; then
   echo "Installing Ledger Lab's Python packages. This takes a minute, once."
-  python -m pip install --disable-pip-version-check -q -r requirements.txt \
-    || { echo "Installing the packages failed. Run:  pip install -r requirements.txt"; exit 1; }
+  # Long timeout and many retries: the Codespace's connection to pypi.org is sometimes slow.
+  if ! python -m pip install --disable-pip-version-check -q --timeout 60 --retries 10 -r requirements.txt; then
+    echo
+    echo "Installing the packages failed: this Codespace could not download them from pypi.org."
+    echo "That is a network problem, not your setup. Check the connection with:"
+    echo "  curl -sS -o /dev/null -w '%{http_code}\\n' https://pypi.org/simple/fastapi/"
+    echo "When it prints 200, run this script again:  bash scripts/codespace_welcome.sh"
+    exit 1
+  fi
 fi
 HOST=0.0.0.0 $(command -v setsid) nohup python lab/app.py > "$log" 2>&1 9>&- &
 echo $! > "$pidfile"
