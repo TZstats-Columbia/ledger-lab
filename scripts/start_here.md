@@ -11,7 +11,7 @@ Click the link above. The app opens in a new browser tab. You don't need to touc
 ## Then, in the app
 
 1. **Check your key.** The badge at the top should read *key from Codespace secret*. Click **Check key**. If it reads *no key*, paste your Groq key in the box at the top.
-2. **Paste the paper and the code.** An arXiv link or a PDF, plus the GitHub link to the authors' code or a zip of it. Click **Build the ledger**. That is the last click.
+2. **Build the class example.** The *New paper* form is already filled in with the class paper and its code. Click **Build the ledger**. That is the last click. For another paper, click **Clear the example** and give an arXiv link or a PDF, plus the GitHub link to the authors' code or a zip of it.
 3. **Watch it run.** Six steps light up: read the paper, read the code, run checks, attack, settle, package. The activity feed says what each part produced, and a short card explains each stage when it finishes. About 6 minutes on one key.
 4. **Take the kit.** Read the transfer card, the reuse checklist and the code map in their tabs, or click **Download the kit** for everything as a zip.
 5. **Optional:** the **Test it** tab measures whether the ledger helps. It usually needs a second day or a second key.

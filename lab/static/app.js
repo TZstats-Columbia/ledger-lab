@@ -213,7 +213,17 @@ function showHome() {
   $("#main").innerHTML = ""; $("#main").append($("#tpl-home").content.cloneNode(true));
   $$("#projects li").forEach((li) => li.classList.remove("on"));
   showSamples();
-  $("#createForm").onsubmit = async (ev) => {
+  const form = $("#createForm");
+  // The form starts filled in with the class example; this empties it for another paper.
+  $("#clearExample").onclick = () => {
+    for (const n of ["name", "paper_url", "code_url"]) form.elements[n].value = "";
+    $("#exampleHint").hidden = true;
+    form.elements.paper_url.focus();
+  };
+  // A chosen file replaces the link beside it, so the example link is not used by mistake.
+  form.elements.paper.onchange = (e) => { if (e.target.files.length) form.elements.paper_url.value = ""; };
+  form.elements.code_zip.onchange = (e) => { if (e.target.files.length) form.elements.code_url.value = ""; };
+  form.onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     for (const k of ["paper", "code_zip", "ledger"]) { const f = fd.get(k); if (f && !f.name) fd.delete(k); }

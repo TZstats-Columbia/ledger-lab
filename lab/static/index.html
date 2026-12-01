@@ -58,17 +58,18 @@
   <section class="card" id="newForm">
     <h2>New paper</h2>
     <form id="createForm">
-      <label>Name <input name="name" placeholder="e.g. Target-aware regression"></label>
+      <p class="note" id="exampleHint">Filled in with the class example, <em>Target-Aware Linear Regression Under Distribution Shift</em> and its code: click <b>Build the ledger</b> to start. For your own paper, <button type="button" class="ghost" id="clearExample">Clear the example</button> and enter its links, or upload a PDF and a zip.</p>
+      <label>Name <input name="name" value="Target-aware regression" placeholder="e.g. Target-aware regression"></label>
       <div class="two">
         <fieldset>
           <legend>Paper</legend>
-          <label>Link <input name="paper_url" placeholder="https://arxiv.org/abs/2606.22775"></label>
+          <label>Link <input name="paper_url" value="https://arxiv.org/abs/2606.22775" placeholder="https://arxiv.org/abs/…"></label>
           <div class="or">or</div>
           <label class="file">PDF <input type="file" name="paper" accept="application/pdf"></label>
         </fieldset>
         <fieldset>
           <legend>Authors' code</legend>
-          <label>GitHub link <input name="code_url" placeholder="https://github.com/owner/repo"></label>
+          <label>GitHub link <input name="code_url" value="https://github.com/TZstats-Columbia/target-aware-linear-regression" placeholder="https://github.com/owner/repo"></label>
           <div class="or">or</div>
           <label class="file">Zip <input type="file" name="code_zip" accept=".zip"></label>
         </fieldset>
