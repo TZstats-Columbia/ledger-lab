@@ -22,6 +22,8 @@ python lab/app.py                                      # open http://127.0.0.1:8
 
 **A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). A second key from another Groq organisation doubles the daily budget: paste both, separated by a comma.
 
+**Teaching it live.** [`teaching/live-session-deck-prompt.md`](teaching/live-session-deck-prompt.md) has a prompt for Claude Design that makes a slide deck for a 75-minute hands-on class, alternating teaching slides with "Do it now" steps in the app.
+
 ## What you do
 
 1. **New paper.** Paste an arXiv link (or upload the PDF) and the GitHub link to the authors' code (or upload a zip). Click **Build the ledger**. That is the last click: the build starts as soon as the paper and code are downloaded.
