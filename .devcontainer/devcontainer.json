@@ -1,6 +1,9 @@
 {
   "name": "Ledger Lab",
   "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "containerEnv": {
+    "OPENSSL_CONF": "${containerWorkspaceFolder}/.devcontainer/openssl.cnf"
+  },
   "postCreateCommand": "bash scripts/codespace_setup.sh",
   "postStartCommand": "bash scripts/codespace_start.sh",
   "postAttachCommand": "bash scripts/codespace_welcome.sh",

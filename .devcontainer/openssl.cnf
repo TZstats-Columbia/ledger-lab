@@ -1,0 +1,14 @@
+# Codespaces only. Newer OpenSSL opens TLS with the post-quantum key share X25519MLKEM768, which
+# makes the first handshake message larger, and some Azure network paths drop it: connections to
+# pypi.org (and possibly api.groq.com) end in "unexpected eof while reading" or time out.
+# This limits key exchange to the classic groups. devcontainer.json sets OPENSSL_CONF to this file.
+openssl_conf = openssl_init
+
+[openssl_init]
+ssl_conf = ssl_sect
+
+[ssl_sect]
+system_default = system_default_sect
+
+[system_default_sect]
+Groups = X25519:P-256:P-384

@@ -3,6 +3,9 @@
 # it does nothing while the app is running or starting. If the Python packages are missing
 # (for example the setup failed when the Codespace was created), it installs them first.
 cd "$(dirname "$0")/.." || exit 1
+# Classic TLS key exchange: see .devcontainer/openssl.cnf. Also set by devcontainer.json; this
+# covers Codespaces created before that, and is inherited by the app.
+[ -z "$OPENSSL_CONF" ] && [ -f .devcontainer/openssl.cnf ] && export OPENSSL_CONF="$PWD/.devcontainer/openssl.cnf"
 port=8000 log=/tmp/ledger-lab.log pidfile=/tmp/ledger-lab.pid
 exec 9>/tmp/ledger-lab.lock
 command -v flock >/dev/null 2>&1 && flock 9
@@ -16,7 +19,7 @@ if ! python -c "import yaml, fastapi, uvicorn, sse_starlette, jsonschema, pypdf,
     echo
     echo "Installing the packages failed: this Codespace could not download them from pypi.org."
     echo "That is a network problem, not your setup. Check the connection with:"
-    echo "  curl -sS -o /dev/null -w '%{http_code}\\n' https://pypi.org/simple/fastapi/"
+    echo "  curl --curves X25519 -sS -o /dev/null -w '%{http_code}\\n' https://pypi.org/simple/fastapi/"
     echo "When it prints 200, run this script again:  bash scripts/codespace_welcome.sh"
     exit 1
   fi
