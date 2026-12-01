@@ -262,6 +262,7 @@ async function openProject(pid, opts = {}) {
   stopReplay();
   CUR = pid; location.hash = pid;
   $("#main").innerHTML = ""; $("#main").append($("#tpl-project").content.cloneNode(true));
+  window.scrollTo(0, 0);   // the new-paper form is long: start the project at its header, not where Build was clicked
   $$("#projects li").forEach((li) => li.classList.toggle("on", li.dataset.id === pid));
   $$("#tabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   $$("#kitTabs button").forEach((b) => (b.onclick = () => showTab(b.dataset.sub)));
@@ -367,9 +368,20 @@ async function refresh() {
   // a finished build opens on its kit: that is what the student came for
   const finished = !STATE.running && CFG.build_stages.every((x) => (STATE.stages[x] || {}).status === "done");
   document.body.classList.toggle("finished", finished);   // narrow screens fold the step cards away
+  // the test questions wait for the student's review: say so, and open them
+  const waiting = finished && STATE.has?.["eval/questions.json"] && !STATE.has["eval/report.json"];
+  const review = waiting && !STATE.questions_locked;
+  const want = waiting ? (review ? "_review" : "_locked") : null;
+  if (want && LIVE.active !== want) {
+    LIVE.active = want;
+    if (review) announce("Your turn", "Check the test questions",
+      "Fix any wrong gold answer under Test it, then lock the questions and run the rest of the test.", "review");
+    else announce("Your turn", "Run the test",
+      "The questions are locked. Click Answer and grade under Test it: each arm answers, then a blind grader scores them.", "ready");
+  }
   if (!LIVE.openedOnce) {
     LIVE.openedOnce = true;
-    if (finished && !STATE.sample) showTab("kit");
+    if (finished && !STATE.sample) showTab(waiting ? "eval" : "kit");
   }
 }
 
@@ -434,9 +446,11 @@ function paintRail() {
   });
   const all = doneN === order.length;
   const active = run || (all ? "_all" : null);
-  if (active && active !== LIVE.active) {
+  if (active && active !== LIVE.active && !(LIVE.active === "_test" && (STATE?.running || LIVE.curStage)) && !["_review", "_locked"].includes(LIVE.active)) {   // a running test keeps its banner
     LIVE.active = active;
-    if (active === "_all") announce("Done", "The transfer kit is ready", "Read the transfer card and the reuse checklist in their tabs, or download the whole kit.", "done");
+    if (active === "_all" && STATE?.has?.["eval/report.json"] && !REPLAY)
+      announce("Done", "The kit is ready and the test is scored", "The scores for each arm are under Test it; the transfer card, checklist and code map are under Kit.", "tested");
+    else if (active === "_all") announce("Done", "The transfer kit is ready", "The transfer card, reuse checklist and code map are under Kit, or download the whole kit.", "done");
     else {
       const k = order.indexOf(active), n = NODES[k];
       announce(`Step ${k + 1} of ${order.length}`, n.title, n.what, n.id);
@@ -448,6 +462,9 @@ function announce(step, title, what, cls) {
   if (!b) return;
   $("#sbStep").textContent = step; $("#sbTitle").textContent = title; $("#sbWhat").textContent = what;
   b.className = "stagebanner s-" + cls;
+  const go = $("#sbGo");
+  const target = { done: ["kit", "Open the kit"], review: ["eval", "Open the questions"], ready: ["eval", "Open the test"], tested: ["eval", "See the scores"] }[cls];
+  if (go) { go.hidden = !target; if (target) { go.textContent = target[1]; go.onclick = () => showTab(target[0]); } }
   void b.offsetWidth;
   b.classList.add("enter");
 }
@@ -511,8 +528,13 @@ function setCtr(k, v) {
   if (k in LIVE_LINE) {                         // elapsed time and tokens: one quiet line under the project name
     LIVE_LINE[k] = v;
     const el = $("#pLive");
-    if (el) el.textContent = `${LIVE_LINE.elapsed || "0:00"} ${STATE?.running ? "elapsed" : "to build"} · ${LIVE_LINE.tokens || 0} tokens`
-      + (STATE?.plan?.estimate?.total && STATE?.running ? ` of about ${fmtK(STATE.plan.estimate.total)} planned` : "");
+    // while running, count only this run's stages, so the tokens compare with this run's plan
+    const planned = STATE?.running && !REPLAY ? STATE?.plan?.estimate : null;
+    const u = STATE?.usage || {};
+    const inRun = (k) => { const st = k === "arm-build" ? "answer" : k.split(":")[0]; return k !== "_total" && st !== "model" && st in (planned.stages || {}); };
+    const runTok = planned ? Object.entries(u).filter(([k]) => inRun(k)).reduce((a, [, v]) => a + (v.prompt || 0) + (v.completion || 0), 0) : 0;
+    if (el) el.textContent = `${LIVE_LINE.elapsed || "0:00"} ${STATE?.running ? "elapsed" : "to build"} · `
+      + (planned ? `${fmtK(runTok)} tokens of about ${fmtK(planned.total)} planned` : `${LIVE_LINE.tokens || 0} tokens in all`);
     return;
   }
   const el = $(`#ctr-${k} .v`);
@@ -613,6 +635,11 @@ function handle(d) {
     const ids = NODES.filter((n) => n.stage === s).map((n) => n.id);
     ids.forEach((id) => setNode(id, { status: "pending", i: 0, n: 0, line: "" }));
     if (ids.length) setNode(ids[0], { status: "running" });
+    else if ((CFG.eval_stages || []).includes(s)) {
+      const k = CFG.eval_stages.indexOf(s);
+      announce(`Test ${k + 1} of ${CFG.eval_stages.length}`, title, STAGE_START[s] || "", "test");
+      LIVE.active = "_test";
+    }
     if (s === "extract") { LIVE.codeFacts = 0; }
     if (s === "adjudicate") LIVE.resolutions = {};
     paintFlow();
@@ -626,7 +653,7 @@ function handle(d) {
     NODES.filter((n) => n.stage === s).forEach((n) => { if (LIVE.nodes[n.id].status !== "skipped") setNode(n.id, { status: "done" }); });
     if (s === "extract" && LIVE.nodes.code.status === "done" && !LIVE.nodes.code.n) setNode("code", { status: "skipped", line: "no code given" });
     paintFlow();
-    if (s === CFG.build_stages[CFG.build_stages.length - 1]) LIVE.curStage = null;
+    if (s === CFG.build_stages[CFG.build_stages.length - 1] || ["questions", "grade"].includes(s)) LIVE.curStage = null;   // a run ends here
     return;
   }
   if (d.kind === "step") {
@@ -652,14 +679,14 @@ function handle(d) {
         if (items.length) {
           const pass = items.filter((x) => x.status === "passed").length;
           LIVE.counters.checks = items.length; LIVE.counters.checks_passed = pass;
-          patch.line = `${pass} of ${items.length} checks passed`;
+          patch.line = `${pass} of ${items.length} model-written checks passed`;
         } else patch.line = "writing the check script";
       }
       if (node === "attack") patch.line = `${LIVE.counters.challenges} challenges · ${LIVE.verified} claims held`;
       if (node === "settle") {
         items.filter((x) => x.sec === "challenge").forEach((x) => (LIVE.resolutions[x.status] = (LIVE.resolutions[x.status] || 0) + 1));
         const R = LIVE.resolutions;
-        patch.line = [["upheld_claim", "upheld"], ["claim_narrowed", "narrowed"], ["claim_downgraded", "downgraded"], ["to_author", "to authors"]]
+        patch.line = [["upheld_claim", "upheld"], ["claim_narrowed", "narrowed"], ["claim_downgraded", "downgraded"], ["to_author", "to authors"], ["open", "left open"]]
           .filter(([k]) => R[k]).map(([k, w]) => `${R[k]} ${w}`).join(" · ") || "weighing challenges";
       }
       if (node === "package") patch.line = data.phase === "kit" ? "kit ready" : "writing the transfer card";
@@ -693,8 +720,8 @@ function handle(d) {
     }
     const s_ = Math.round(secs);
     setNow(/out of today's tokens/.test(d.msg)
-      ? `Pausing ${s_ ? s_ + " s" : "briefly"}. One model has used up today's free budget on this key, so the build carries on with the others, a little slower.`
-      : `Pausing ${s_ ? s_ + " s" : "briefly"} for Groq's free-plan speed limit (about 8K tokens a minute per model). This is normal; the build resumes on its own.`);
+      ? `Pausing ${s_ ? s_ + " s" : "briefly"}. One model has used up today's free budget on this key, so the run carries on with the others, a little slower.`
+      : `Pausing ${s_ ? s_ + " s" : "briefly"} for Groq's free-plan speed limit (about 8K tokens a minute per model). This is normal; the run resumes on its own.`);
     return;
   }
   if (d.kind === "result") {

@@ -1222,7 +1222,11 @@ class Runner(threading.Thread):
                      "at most 70 lines, each check printing one JSON line with emit(); small sizes and few repetitions "
                      "so it runs in under 60 seconds; fix random seeds. Call functions exactly as their signatures "
                      "below say: an argument typed np.ndarray is a numpy array of the right shape (a mean vector "
-                     "np.zeros(d), a covariance np.eye(d)), never a plain number. Functions often return arrays even for one value: turn a result into a number with np.ravel(x)[0].item(), never float(x) (numpy 2 refuses float() of an array that is not 0-d). Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
+                     "np.zeros(d), a covariance np.eye(d)), never a plain number. Functions often return arrays even for one value: turn a result into a number with np.ravel(x)[0].item(), never float(x) (numpy 2 refuses float() of an array that is not 0-d). "
+                     "Each check tests what its claim says (a sign, an inequality, a limit, a number the paper "
+                     "reports), on inputs that meet the claim's own assumptions: take any target or population "
+                     "moments from the data the check generates, never invent them. Never guess a return value, a "
+                     "default or a name string the claim does not state; compare names case-insensitively. Reply with ONLY the script in one ```python code block.\n\n# Claims\n" + menu[:2400]
                      + "\n\n# Functions in the code (each line starts with the module: `from <module> import <name>`; "
                      "-> what each returns)\n" + "\n".join(sigs)[:4600] + "\n\n# Template\n" + tmpl[:1600]}]
             msgs, out, best = base, "", None
@@ -2769,9 +2773,9 @@ def stage_story(p: Project, stage: str) -> dict | None:
         text = (f"Read the paper in {npp} part{'s' if npp != 1 else ''}" + (f" and the code in {ncp} part{'s' if ncp != 1 else ''}" if ncp else "") +
                 f". The ledger now holds {h.get('claims', 0)} claims and {h.get('assumptions', 0)} assumptions, each "
                 "tied to a quote or a line of code. "
-                + (f"A check script ran the authors' code: {passed} of {checks} checks passed"
+                + (f"A check script written by the model ran the authors' code: {passed} of {checks} checks passed"
                    + (f" ({h.get('checks_crashed')} crashed before testing anything)" if h.get("checks_crashed") else "")
-                   + (", so those claims are now MEASURED." if passed else ". A failed check changes no claim.")
+                   + (", so those claims are now MEASURED." if passed else ". A failed check changes no claim: the model may have tested the wrong thing, so read it before trusting it.")
                    if checks else "No check script ran, so no claim is MEASURED yet."))
         return {"text": text, "numbers": {"claims": h.get("claims", 0), "assumptions": h.get("assumptions", 0),
                                           "checks": checks, "checks_passed": passed}}
