@@ -107,7 +107,7 @@
   .steps { counter-reset: s; list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 10px; }
   .steps li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 54px; position: relative; }
   .steps li::before { content: counter(s); position: absolute; left: 16px; top: 14px; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 13px; }
-  .steps b { display: block; margin-bottom: 2px; }
+  .steps li > b:first-child { display: block; margin-bottom: 2px; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin-top: 12px; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
@@ -124,6 +124,8 @@
   .db table { display: block; overflow-x: auto; }
   .db pre { overflow-wrap: anywhere; }
   .phone-note { display: none; }
+  .tablewrap { margin-top: 12px; } .tablewrap table { margin-top: 0; }
+  a:not(.btn) { color: var(--accent); text-underline-offset: 2px; }
   .db li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
   /* motion: 150 / 200 / 300 ms, ease-out on enter, transform and opacity only */
   :root { --m-200: 200ms; --m-300: 300ms; --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -188,6 +190,9 @@
     .ev { grid-template-columns: 46px 1fr; } .ev .tag { grid-column: 2; justify-self: start; } .ev .body { grid-column: 2; }
     .bars .row { grid-template-columns: 96px 1fr 52px; }
     .phone-note { display: block; }
+    .tablewrap table, .tablewrap tr, .tablewrap td { display: block; } .tablewrap tr:first-child { display: none; }
+    .tablewrap tr { border-bottom: 1px solid var(--line); padding: 8px 0; } .tablewrap tr:last-child { border-bottom: 0; }
+    .tablewrap td { border: 0; padding: 2px 12px; } .tablewrap td:last-child { color: var(--muted); }
     main { padding-top: 24px; }
     .btn.small { min-height: 44px; }
     .pbar label { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
@@ -248,7 +253,7 @@
   </div>
 
   <h2>What you get back</h2>
-  <p class="sub">The transfer kit from that run. Open any file to see the real thing. In the app, one button downloads all of it as a zip.</p>
+  <p class="sub">The transfer kit from that run. Open any file to see the real thing. In the app, one button downloads all of it as a zip. Then see <a href="#next">what to do with it</a>.</p>
   <div class="kit" id="kit"></div>
   <div class="stats">
     <div class="card bars"><h3>Size: what went in, what came out</h3><div id="sizes"></div>
@@ -256,6 +261,25 @@
     <div class="card bars"><h3>Tokens spent, by step</h3><div id="spent"></div>
       <p class="small" id="spentNote"></p></div>
   </div>
+
+  <section class="narrow" id="next">
+  <h2>After the kit: evaluate, fix, use</h2>
+  <p class="sub">The kit says what the paper and its code support. Whether you should use the method is still your call. Five steps take you from the kit to that decision. Examples are from the run above.</p>
+  <ol class="steps">
+    <li><b>Check the ledger</b>Free models wrote it, so spot-check it first. Take two items of each status and open the quote in the paper or the line in the code: does it say what the ledger says? Read a failed check before believing it. When an item is wrong, write down its id and what is wrong; the app does not edit the ledger.</li>
+    <li><b>Check the fit to your problem</b>Every assumption in the reuse checklist has a tag that says how to check it (table below). Then go through the go / no-go gate on the transfer card. You end with one of three decisions: <em>go</em>, <em>go with changes</em> or <em>no-go</em>.</li>
+    <li><b>Fix, and know what the fix costs</b>Where the code and the paper disagree, pick the version you will use and say why. In this run, the code returns plain OLS when ω is about zero, and accepts unconverged fits by default. Where an assumption fails, a fix may exist, such as estimating the target marginals instead of knowing them. <b>Anything you change moves the claims that depend on it down to ASSERTED</b> until you test them again: estimate the marginals and the proven variance result no longer covers you.</li>
+    <li><b>Run a pilot, not a rollout</b>Run the method next to the plain baseline (here OLS) on held-out data. Run the card's <em>Diagnostics to run</em> and compare with its <em>Expected gain</em> (here about 10–15% lower error, SHOWN) and <em>Known failure regimes</em> (here β ≈ 0 falls back to OLS).</li>
+    <li><b>Write a reuse note</b>One paragraph: what you relied on, what you checked, what you changed and what happened, each with its ledger id. Ask the authors only when a question blocks the decision; the kit has the questions ready. <a href="reuse-note-template.md" download>Download the reuse-note template</a>.</li>
+  </ol>
+  <div class="tablewrap"><table>
+    <tr><th>Assumption tag</th><th>What you do</th><th>Example from this run</th></tr>
+    <tr><td><code>from_data</code></td><td>Test it on your own data</td><td>Finite fourth moment of the covariates</td></tr>
+    <tr><td><code>structural_check</code></td><td>Check your setup or pipeline</td><td>The target marginals are known exactly</td></tr>
+    <tr><td><code>domain_argument_only</code></td><td>Argue it in one sentence from what you know about your field</td><td>E[Y | X] is the same in source and target</td></tr>
+    <tr><td><code>not_testable</code></td><td>Record it as a named risk</td><td>The normalisation of Remark 3.1 holds</td></tr>
+  </table></div>
+  </section>
 
   <h2>How it works</h2>
   <p class="sub">Six steps, each a bounded request to a model, so every request fits the free plan's 8,000 tokens a minute. Requests rotate across three models and wait a few seconds instead of hitting a limit.</p>
