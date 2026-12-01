@@ -11,9 +11,14 @@ fi
 sed "s|{{APP_URL}}|${url}|g" scripts/start_here.md > START_HERE.md
 # devcontainer.json makes START_HERE.md open as a preview rather than as text.
 command -v code >/dev/null && code START_HERE.md 2>/dev/null
+# Start the app if it is not running yet; this also installs missing Python packages.
+bash scripts/codespace_start.sh
+pid=$(cat /tmp/ledger-lab.pid 2>/dev/null)
 printf 'Starting Ledger Lab'
 for _ in $(seq 1 90); do
   curl -s -o /dev/null "http://127.0.0.1:${port}/" && break
+  # Stop waiting as soon as the app has exited: the log below says why.
+  [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && break
   printf '.'; sleep 1
 done
 echo
@@ -26,5 +31,6 @@ if curl -s -o /dev/null "http://127.0.0.1:${port}/"; then
 else
   echo "Ledger Lab did not start. The last lines of its log:"
   tail -20 /tmp/ledger-lab.log 2>/dev/null
-  echo "Start it by hand with:  HOST=0.0.0.0 python lab/app.py"
+  echo "Start it again with:  bash scripts/codespace_start.sh"
+  echo "If a package is missing:  pip install -r requirements.txt"
 fi
