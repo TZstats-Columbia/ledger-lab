@@ -12,7 +12,7 @@ sed "s|{{APP_URL}}|${url}|g" scripts/start_here.md > START_HERE.md
 # devcontainer.json makes START_HERE.md open as a preview rather than as text.
 command -v code >/dev/null && code START_HERE.md 2>/dev/null
 # Start the app if it is not running yet; this also installs missing Python packages.
-bash scripts/codespace_start.sh
+bash scripts/codespace_start.sh || exit 0
 pid=$(cat /tmp/ledger-lab.pid 2>/dev/null)
 printf 'Starting Ledger Lab'
 for _ in $(seq 1 90); do
