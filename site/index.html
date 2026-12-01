@@ -53,10 +53,10 @@
   .node.running { opacity: 1; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
   .node.done { opacity: 1; border-color: var(--est); }
   .nh { display: flex; gap: 7px; align-items: center; font-weight: 600; font-size: 13px; }
-  .num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--soft); color: var(--muted); flex: none; }
+  .num { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; background: var(--soft); color: var(--muted); flex: none; }
   .node.running .num { background: var(--accent); color: var(--accent-ink); animation: pulse 1.4s infinite; }
   .node.done .num { background: var(--est); color: #fff; }
-  .nh .ns { margin-left: auto; font: 11px var(--mono); color: var(--muted); font-weight: 500; }
+  .nh .ns { margin-left: auto; font: 12px var(--mono); color: var(--muted); font-weight: 500; }
   .nbar { height: 5px; background: var(--soft); border-radius: 3px; overflow: hidden; }
   .nfill { height: 100%; width: 0; background: var(--accent); transition: width .5s ease-out; }
   .node.done .nfill { background: var(--est); }
@@ -68,21 +68,21 @@
   .ctr .l { font-size: 12px; color: var(--muted); }
   .feed { height: 360px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; background: var(--bg); }
   .ev { display: grid; grid-template-columns: 54px auto 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--soft); font-size: 13px; animation: fadein .35s ease-out; }
-  .ev > .t { font: 11px var(--mono); color: var(--muted); padding-top: 2px; }
+  .ev > .t { font: 12px var(--mono); color: var(--muted); padding-top: 2px; }
   .ev.wide { grid-template-columns: 54px 1fr; }
   .ev.result { background: color-mix(in srgb, var(--est) 10%, var(--panel)); border-left: 3px solid var(--est); border-radius: 6px; padding: 8px 6px; margin: 6px 0; }
   .ev.result b { display: block; font-size: 13px; }
   .ev.think .body { font-style: italic; color: var(--muted); font-size: 12px; }
   .ev .items { list-style: none; margin: 3px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; }
-  .ev .items code { font-size: 11px; color: var(--muted); background: none; padding: 0; }
+  .ev .items code { font-size: 12px; color: var(--muted); background: none; padding: 0; }
   @keyframes fadein { from { opacity: 0; transform: translateY(4px); } }
-  .tag { font: 600 10px var(--mono); letter-spacing: .04em; padding: 2px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; height: fit-content; }
+  .tag { font: 600 12px var(--mono); letter-spacing: .04em; padding: 2px 6px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; height: fit-content; }
   .t-read { background: color-mix(in srgb, var(--accent) 15%, var(--panel)); color: var(--accent); }
   .t-attack { background: color-mix(in srgb, var(--cont) 15%, var(--panel)); color: var(--cont); }
   .t-settle { background: color-mix(in srgb, var(--auth) 15%, var(--panel)); color: var(--auth); }
   .t-pack { background: color-mix(in srgb, var(--est) 15%, var(--panel)); color: var(--est); }
   .t-wait { background: color-mix(in srgb, var(--notest) 15%, var(--panel)); color: var(--notest); }
-  .chip { font: 600 10px var(--mono); padding: 1px 5px; border-radius: 4px; color: #fff; white-space: nowrap; }
+  .chip { font: 600 12px var(--mono); padding: 1px 5px; border-radius: 4px; color: #fff; white-space: nowrap; }
   .chip.est { background: var(--est); } .chip.notest { background: var(--notest); } .chip.cont { background: var(--cont); } .chip.auth { background: var(--auth); }
   .feed.nothink .ev.think { display: none; }
 
@@ -121,6 +121,9 @@
   .db { padding: 4px 22px 18px; overflow: auto; max-height: calc(86vh - 56px); font-size: 15px; }
   .db table { font-size: 13px; } .db td, .db th { font-size: 13px; padding: 6px 8px; }
   .db code { font-size: 12px; }
+  .db table { display: block; overflow-x: auto; }
+  .db pre { overflow-wrap: anywhere; }
+  .phone-note { display: none; }
   .db li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.2em; }
   /* motion: 150 / 200 / 300 ms, ease-out on enter, transform and opacity only */
   :root { --m-200: 200ms; --m-300: 300ms; --ease-out: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -132,7 +135,7 @@
   .rail::before { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--line); border-radius: 2px; }
   .railfill { position: absolute; left: 0; right: 0; top: 12px; height: 3px; background: var(--accent); border-radius: 2px; transform: scaleX(0); transform-origin: left; transition: transform var(--m-300) var(--ease-out); }
   .raildots { position: absolute; inset: 0; display: flex; justify-content: space-between; }
-  .rdot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 11px var(--mono); background: var(--panel); border: 2px solid var(--line); color: var(--muted); transition: transform var(--m-300) var(--ease-out), opacity var(--m-200); position: relative; }
+  .rdot { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 600 12px var(--mono); background: var(--panel); border: 2px solid var(--line); color: var(--muted); transition: transform var(--m-300) var(--ease-out), opacity var(--m-200); position: relative; }
   .rdot.running { border-color: var(--accent); color: var(--accent); transform: scale(1.25); animation: ring 1.6s ease-out infinite; }
   .rdot.done { background: var(--est); border-color: var(--est); color: transparent; }
   .rdot.done::after { content: "✓"; position: absolute; color: #fff; font-size: 13px; }
@@ -140,7 +143,7 @@
   .stagebanner { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 14px; margin-bottom: 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); border-left: 4px solid var(--accent); }
   .stagebanner.enter { animation: bannerin var(--m-300) var(--ease-out); }
   @keyframes bannerin { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
-  .sb-step { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+  .sb-step { font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
   .sb-title { font-size: 16px; } .sb-what { color: var(--muted); font-size: 13px; flex-basis: 100%; }
   .stagebanner.s-attack { border-left-color: var(--cont); } .stagebanner.s-attack .sb-step { color: var(--cont); }
   .stagebanner.s-settle { border-left-color: var(--auth); } .stagebanner.s-settle .sb-step { color: var(--auth); }
@@ -184,6 +187,17 @@
     .cta .btn { width: 100%; }
     .ev { grid-template-columns: 46px 1fr; } .ev .tag { grid-column: 2; justify-self: start; } .ev .body { grid-column: 2; }
     .bars .row { grid-template-columns: 96px 1fr 52px; }
+    .phone-note { display: block; }
+    main { padding-top: 24px; }
+    .btn.small { min-height: 44px; }
+    .pbar label { min-height: 44px; display: inline-flex; align-items: center; gap: 8px; }
+    #speed { min-height: 44px; font: inherit; padding: 0 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+    #think { width: 20px; height: 20px; margin: 0; }
+    .steps li { padding: 14px 14px 14px 48px; } .steps li::before { left: 12px; }
+    .feed { height: 60vh; }
+    dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }
+    .db { max-height: calc(100dvh - 64px); padding: 4px 16px 24px; }
+    .dh { padding: 10px 16px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .node.running .num { animation: none; } .nfill, .node { transition: none; } .ev { animation: none; }
@@ -200,7 +214,8 @@
     <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a>
     <a class="btn" href="#watch">Watch a real run</a>
   </div>
-  <p class="small">Ledger Lab runs in your own Codespace, because a build takes minutes and runs the authors' code. The repository is private: ask the team for access first.</p>
+  <p class="small">Ledger Lab runs in your own Codespace, because a build takes minutes and runs the authors' code. You need a free GitHub account.</p>
+  <p class="note phone-note"><b>On a phone?</b> Watch the replay and open the kit here. Start the Codespace on a laptop: that is where you paste the paper and run the build.</p>
 
   <section class="narrow" id="start">
   <h2>Start in five minutes</h2>
