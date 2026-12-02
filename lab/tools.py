@@ -17,6 +17,8 @@ from pathlib import Path
 
 import yaml
 
+from providers import scrub
+
 ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK = ROOT / "framework"            # pinned copy of the executable-paper framework (scripts/sync_framework.py)
 SKILL_PREFIX = ".claude/skills/build-claim-ledger"   # the path the agents' instructions use
@@ -228,9 +230,7 @@ class Toolbox:
             rel = self._norm(path)
         else:
             raise ToolError("give `path` or `code`")
-        env = dict(os.environ)
-        for name in [n for n in env if n.startswith("GROQ_API_KEY")]:
-            env.pop(name)                                   # the authors' code never needs a key
+        env = scrub(dict(os.environ))                          # the authors' code never needs a key
         code = self.root / "source" / "code"
         dp = self.root / ".deps_path"                          # dependencies installed for this code (pipeline)
         extra = [str(code / "src")] if (code / "src").is_dir() else []

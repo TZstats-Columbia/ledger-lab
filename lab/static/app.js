@@ -111,12 +111,14 @@ function freshLive() {
 async function init() {
   CFG = await api("/api/config");
   const sel = $("#model");
-  sel.innerHTML = CFG.models.map((m) => `<option>${m}</option>`).join("");
-  sel.value = store.get("model") || CFG.default_model;
+  fillModels();
   sel.onchange = () => store.set("model", sel.value);
   $("#key").value = store.get("key") || "";
-  $("#key").oninput = () => { store.set("key", $("#key").value.trim()); keyPill(); };
+  $("#key").oninput = () => { store.set("key", $("#key").value.trim()); keyInfo = null; keyPill(); };
+  // Another service's models are only known once its key is checked, so check it as soon as it is entered.
+  $("#key").onchange = () => (hasKey() && provider() !== "groq" ? checkKey() : fillModels());
   keyPill();
+  if (hasKey() && provider() !== "groq") checkKey();
   $("#checkKey").onclick = checkKey;
   $("#newBtn").onclick = () => { closeSide(); showHome(); };
   // narrow screens: the projects list and budget fold behind one button, and close once something is picked
@@ -138,6 +140,24 @@ async function init() {
   });
 }
 
+// Which service a key belongs to, by how it starts (the server decides for real: lab/providers.py).
+function provider() {
+  const k = $("#key").value.trim();
+  if (!k) return CFG.env_provider || "groq";
+  return k.startsWith("sk-ant-") ? "anthropic" : k.startsWith("sk-or-") ? "openrouter" : k.startsWith("sk-") ? "openai"
+    : k.startsWith("AIza") ? "gemini" : "groq";
+}
+const PROVIDERS = { groq: "Groq", openai: "OpenAI", anthropic: "Anthropic", gemini: "Gemini", openrouter: "OpenRouter", custom: "Your service" };
+
+function fillModels() {
+  const sel = $("#model"), groq = provider() === "groq";
+  const ids = groq ? CFG.models : keyInfo?.ok ? keyInfo.models : [];
+  sel.innerHTML = ids.length ? ids.map((m) => `<option>${esc(m)}</option>`).join("") : `<option value="">check the key to list models</option>`;
+  const want = keyInfo?.model || store.get("model") || CFG.default_model;
+  sel.value = ids.includes(want) ? want : ids[0] || "";
+  $("#quotaTitle").textContent = groq ? "Today's Groq budget" : `${PROVIDERS[provider()]} use today`;
+}
+
 const hasKey = () => !!($("#key").value.trim() || CFG.key_in_env);
 
 function keyPill(text, cls) {
@@ -148,7 +168,7 @@ function keyPill(text, cls) {
   p.textContent = has ? (n ? (n > 1 ? `${n} keys entered` : "key entered")
     : (CFG.in_codespace ? (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from Codespace secrets` : "key from Codespace secret")
       : (CFG.keys_in_env > 1 ? `${CFG.keys_in_env} keys from .env` : "key from .env")))
-    : (CFG.in_codespace ? "no key: add the GROQ_API_KEY secret or paste one" : "no key");
+    : (CFG.in_codespace ? "no key: add a key as a Codespace secret or paste one" : "no key");
   p.className = "pill " + (has ? "muted" : "warn");
 }
 
@@ -156,7 +176,14 @@ async function checkKey() {
   keyPill("checking…", "run");
   try {
     keyInfo = await api("/api/check-key", { method: "POST", json: { model: $("#model").value } });
-    if (!keyInfo.ok) return keyPill("key rejected", "bad");
+    if (!keyInfo.ok) { keyPill("key rejected: " + (keyInfo.error || "").slice(0, 70), "bad"); banner(esc(keyInfo.error || ""), "bad"); fillModels(); return; }
+    fillModels();
+    if (keyInfo.provider !== "groq") {
+      keyPill(keyInfo.chat_error ? `${keyInfo.provider_label}: model not usable` : `${keyInfo.provider_label} key OK · billed to your account`, keyInfo.chat_error ? "bad" : "ok");
+      if (keyInfo.chat_error) banner(`${esc(short(keyInfo.model))} did not answer: ${esc(keyInfo.chat_error)}. Pick another model and click <b>Check key</b>.`, "warn");
+      renderQuota(); leanArms();
+      return;
+    }
     const tpm = keyInfo.tpm ? `${(keyInfo.tpm / 1000).toFixed(0)}K tokens/min` : "limit unknown";
     if (!keyInfo.model_available) return keyPill(`model not on this key`, "bad");
     const nk = keyInfo.keys > 1 ? ` · ${keyInfo.keys} keys` : "";
@@ -175,7 +202,7 @@ async function renderQuota() {
   el.className = "";
   el.innerHTML = rows.map(([name, m]) => {
     if (!m.daily_budget) {
-      return `<div class="qm"><div class="qn"><span>${esc(short(name))}</span><span>paid plan</span></div>
+      return `<div class="qm"><div class="qn"><span>${esc(short(name))}</span><span>${provider() === "groq" ? "paid plan" : "billed to your account"}</span></div>
         <div class="qsub"><span>${fmtK(m.used_today)} tokens today</span><span>${m.tpm ? fmtK(m.tpm) + "/min" : ""}</span></div></div>`;
     }
     const left = Math.max(0, m.daily_budget - m.used_today);
@@ -189,7 +216,7 @@ async function renderQuota() {
         <span>${m.rpd_left != null ? m.rpd_left + " req left" : ""}</span></div>
       <div class="qsub"><span>${m.tpm_left != null ? `this minute ${fmtK(m.tpm_left)} / ${fmtK(m.tpm)}` : ""}</span><span>${reset}</span></div>
     </div>`;
-  }).join("") + `<div class="muted small">Daily counts are this app's own; Groq reports only the per-minute and per-day request limits.</div>`;
+  }).join("") + `<div class="muted small">Daily counts are this app's own${provider() === "groq" ? "; Groq reports only the per-minute and per-day request limits" : ". See your account for the cost"}.</div>`;
 }
 let quotaTimer = null;
 function scheduleQuota(fast) {
@@ -239,7 +266,7 @@ function showHome() {
       await openProject(j.id);
       if (!usingLedger) {
         if (hasKey()) run(CFG.build_stages);
-        else banner("Paste your Groq key at the top, then click <b>Build the ledger</b>.", "warn");
+        else banner("Paste your API key at the top, then click <b>Build the ledger</b>.", "warn");
       }
     } catch (e) { $("#createStatus").textContent = e.message; $("button[type=submit]", ev.target).disabled = false; }
   };
@@ -365,7 +392,7 @@ function replayRun() {
 }
 
 function leanArms() {
-  if (!keyInfo?.free_tier_likely) return;
+  if (!keyInfo?.lean) return;
   $$(".arm").forEach((c) => (c.checked = ["closed", "summary", "ledger"].includes(c.value)));
 }
 
@@ -732,7 +759,7 @@ function handle(d) {
     const s_ = Math.round(secs);
     setNow(/out of today's tokens/.test(d.msg)
       ? `Pausing ${s_ ? s_ + " s" : "briefly"}. One model has used up today's free budget on this key, so the run carries on with the others, a little slower.`
-      : `Pausing ${s_ ? s_ + " s" : "briefly"} for Groq's free-plan speed limit (about 8K tokens a minute per model). This is normal; the run resumes on its own.`);
+      : `Pausing ${s_ ? s_ + " s" : "briefly"} for the service's speed limit (on Groq's free plan, about 8K tokens a minute per model). This is normal; the run resumes on its own.`);
     return;
   }
   if (d.kind === "result") {
@@ -761,7 +788,7 @@ function waitSecs(msg) {
 }
 function waitHtml(msg) {
   const tot = LIVE.waitSecs >= 60 ? `${Math.round(LIVE.waitSecs / 60)} min` : `${Math.round(LIVE.waitSecs)} s`;
-  return `<span class="tag t-wait">WAIT</span><div class="body"><span class="muted">Pausing for Groq's free-plan limits${LIVE.waits > 1 ? ` (${LIVE.waits} pauses, ${tot} so far)` : ""}. Latest: ${esc(msg)}</span></div>`;
+  return `<span class="tag t-wait">WAIT</span><div class="body"><span class="muted">Pausing for rate limits${LIVE.waits > 1 ? ` (${LIVE.waits} pauses, ${tot} so far)` : ""}. Latest: ${esc(msg)}</span></div>`;
 }
 
 function addFeed(html, d) {
@@ -795,14 +822,15 @@ function options() {
     rerun_answers: $("#optReanswer").checked,
     arms: $$(".arm:checked").map((c) => c.value),
     lean: $("#optHarness").value === "lean" ? true : $("#optHarness").value === "full" ? false
-      : keyInfo ? keyInfo.free_tier_likely : (STATE?.lean ?? null),
+      : keyInfo ? !!keyInfo.lean : (STATE?.lean ?? null),
     router_models: keyInfo ? keyInfo.router_models : undefined,
     n_questions: +$("#optN").value || undefined,
   };
 }
 
 async function run(stages) {
-  if (!hasKey()) return banner("Paste your Groq key at the top first.", "warn");
+  if (!hasKey()) return banner("Paste your API key at the top first.", "warn");
+  if (provider() !== "groq" && !keyInfo?.ok) { await checkKey(); if (!keyInfo?.ok) return; }
   const opts = options();
   banner("");
   if (opts.lean !== false) {

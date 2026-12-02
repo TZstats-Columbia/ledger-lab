@@ -36,6 +36,7 @@ import yaml
 from agent import run_agent
 from groq_client import (FREE_TPD, PRICES, Cancelled, Groq, GroqError, ModelOut, QuotaPaused, RequestTooLarge, Router,
                          Usage, check_key, lane_name, load_quota, split_keys)
+from providers import GROQ, provider_of, scrub  # noqa: E402
 from tools import FRAMEWORK, ROOT, SKILL_DIR, Toolbox, _fn, validate
 
 WEB = Path(__file__).resolve().parent
@@ -458,15 +459,19 @@ class Runner(threading.Thread):
     def _make_clients(self):
         # the models to rotate across: from the page's key check, else from an earlier run of this project,
         # else ask Groq now (one tiny request per key and model, which also gives the router real headers)
+        other = provider_of(self.key) is not GROQ
+        if other:
+            self.options["router_models"] = [self.model]       # another service: one model, the one picked
+            self.lean = self.lean is not False
         self.options["router_models"] = self.options.get("router_models") or self.p.state().get("router_models")
         if self.lean is None or (self.lean and not self.options.get("router_models")):
             info = check_key(self.key, self.model)
             if not info.get("ok"):
                 raise GroqError(f"key check failed: {info.get('error')}")
             if self.lean is None:
-                self.lean = bool(info.get("free_tier_likely"))
+                self.lean = bool(info.get("lean"))
             self.options["router_models"] = self.options.get("router_models") or info.get("router_models")
-        if self.options.get("router_models"):
+        if self.options.get("router_models") and not other:
             self.p.update(router_models=self.options["router_models"])
         nkeys = len(split_keys(self.key))
         if self.lean:
@@ -478,6 +483,10 @@ class Runner(threading.Thread):
                                     router=Router([self.model], log=self.log), max_tokens=4000)
             pinned = self.options.get("eval_rotation") == "pinned"
             self.eval_models = [self.model] if pinned else models
+            if other:
+                self.log("info", f"{provider_of(self.key).label}, {short_model(self.model)}: the work is split into small requests. "
+                                 "This service bills your account for the tokens used.")
+                return
             self.log("info", f"free plan, {nkeys} key{'s' if nkeys > 1 else ''}: the work is split into small requests "
                              f"that take turns on {', '.join(short_model(m) for m in models)}, so each stays under "
                              "Groq's per-minute limit"
@@ -492,6 +501,8 @@ class Runner(threading.Thread):
         """Tokens this model has left today across the keys (this app's own count; blocked lanes count as 0)."""
         q = load_quota()
         left = 0
+        if provider_of(self.key) is not GROQ:
+            return 10 ** 12
         for k in split_keys(self.key):
             ln = lane_name(k, m)
             if q["blocked"].get(ln, 0) > time.time():
@@ -522,6 +533,10 @@ class Runner(threading.Thread):
             return
         est = estimate_run(self.p, self.stages, self.options, lean=True)
         if not est["total"]:
+            return
+        if provider_of(self.key) is not GROQ:
+            self.log("info", f"plan: about {est['total'] // 1000}K tokens, plus the model's own thinking if it does that.")
+            self.p.update(plan={"estimate": est, "capacity": None, "at": now()})
             return
         cap = capacity_today(self.key, self.client.router.models)
         # one free key moves about 22K tokens a minute across its three models (21-22 Nov 2026 runs)
@@ -1383,11 +1398,9 @@ class Runner(threading.Thread):
                     self.log("warn", f"could not install {', '.join(todo)}: {(r.stderr or r.stdout).strip()[-300:]}")
             (self.p.root / ".deps_path").write_text(str(deps_dir), encoding="utf-8")
         # does the package import now? (same environment as the check scripts)
-        env = dict(os.environ, PYTHONPATH=os.pathsep.join(
+        env = dict(scrub(dict(os.environ)), PYTHONPATH=os.pathsep.join(
             [str(code)] + ([str(code / "src")] if (code / "src").is_dir() else [])
             + ([str(deps_dir)] if deps_dir and (deps_dir / ".done").exists() else [])))
-        for k in [n for n in env if n.startswith("GROQ_API_KEY")]:
-            env.pop(k)
         miss = []
         for pkg in pkgs[:3]:
             r = subprocess.run([sys.executable, "-c", f"import {pkg}"], cwd=self.p.root, env=env, capture_output=True,
@@ -2907,6 +2920,8 @@ def capacity_today(key: str, models: list[str]) -> dict:
     q = load_quota()
     keys = split_keys(key)
     left = 0
+    if keys and provider_of(keys[0]) is not GROQ:
+        return {"left": 10 ** 12, "keys": len(keys), "models": 1}
     for k in keys:
         for m in models:
             ln = lane_name(k, m)
@@ -2924,7 +2939,7 @@ def transfer(p: Project, key: str, model: str, scenario: str, answers: str = "")
     usage = Usage(p.state().get("usage") or {})
     lean = bool(p.state().get("lean"))
     client = Groq(key, model, usage, max_tokens=3000 if lean else 6000,
-                  router=Router([model] + [m for m in PRICES if m != model]) if lean else None)
+                  router=Router([model] + [m for m in PRICES if m != model and provider_of(key) is GROQ]) if lean else None)
     parts = [f"# {n}\n\n" + (p.k / n).read_text(encoding="utf-8") for n in ("transfer-card.md", "method_digest.md")
              if (p.k / n).exists()]
     if not parts:

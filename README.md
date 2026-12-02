@@ -2,15 +2,15 @@
 
 > **Just opened a Codespace?** If VS Code asks whether you trust the authors of the files, click **Trust Folder & Continue**. A start page with your app link then opens next to this one.
 
-Give it a paper and its code. Agents on [Groq](https://console.groq.com) build a **verified claim ledger**: every claim and assumption with its quote, checked against the authors' code where they can, attacked by a second agent and settled from the evidence. You get the ledger back with a **transfer kit** for reusing the method: a transfer card, a reuse checklist, a code map and a compact digest. One click runs it all, and the page shows each step as it works. An optional test, the protocol from *Answering to Two Parties* (Study 1), measures whether the ledger helps.
+Give it a paper and its code. Agents on [Groq](https://console.groq.com) (or with your OpenAI, Anthropic, Gemini or OpenRouter key) build a **verified claim ledger**: every claim and assumption with its quote, checked against the authors' code where they can, attacked by a second agent and settled from the evidence. You get the ledger back with a **transfer kit** for reusing the method: a transfer card, a reuse checklist, a code map and a compact digest. One click runs it all, and the page shows each step as it works. An optional test, the protocol from *Answering to Two Parties* (Study 1), measures whether the ledger helps.
 
-Everything runs in your own Codespace or on your laptop. Your Groq key stays in your browser tab and in memory during a run. It is never written to disk.
+Everything runs in your own Codespace or on your laptop. Your key stays in your browser tab and in memory during a run. It is never written to disk.
 
 ## Start
 
 **Front page for students:** <https://ledger-lab-columbia.vercel.app> (the static page in `site/`, deployed to the Vercel project `ledger-lab`). It explains the steps and has an *Open in GitHub Codespaces* button. The full app cannot run on Vercel itself (runs take minutes and execute the authors' code), so it runs in each student's Codespace. The button opens a Codespace on `main`. After changing `site/`, redeploy it to that project.
 
-**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. On the create page, paste your Groq key into the `GROQ_API_KEY` secret (required). `GROQ_API_KEY_2` is optional, for a key from a second Groq organisation. When the Codespace opens, click **Trust Folder & Continue** if asked. A start page (`START_HERE.md`, written by `scripts/codespace_welcome.sh` from `scripts/start_here.md`) opens with an **Open Ledger Lab** link to this Codespace's app; the terminal prints the same link. The badge at the top of the app should read *key from Codespace secret*. Without the secret, paste a key at the top of the page instead.
+**In a Codespace (nothing to install).** Click **Code → Codespaces → Create codespace** on this repository. On the create page, paste your Groq key into the `GROQ_API_KEY` secret (or an OpenAI key into `OPENAI_API_KEY`). `GROQ_API_KEY_2` is optional, for a key from a second Groq organisation. When the Codespace opens, click **Trust Folder & Continue** if asked. A start page (`START_HERE.md`, written by `scripts/codespace_welcome.sh` from `scripts/start_here.md`) opens with an **Open Ledger Lab** link to this Codespace's app; the terminal prints the same link. The badge at the top of the app should read *key from Codespace secret*. Without the secret, paste a key at the top of the page instead.
 
 **On your laptop.** Python 3.10+ and `poppler` (for `pdftotext`; optional, the app falls back to `pypdf`).
 ```bash
@@ -21,6 +21,8 @@ python lab/app.py                                      # open http://127.0.0.1:8
 ```
 
 **A Groq key.** Sign up at <https://console.groq.com>, open **API Keys**, create one. The free plan works (see below). A second key from another Groq organisation doubles the daily budget: paste both, separated by a comma.
+
+**Another service's key.** The key box also takes an OpenAI, Anthropic, Gemini or OpenRouter key, recognised by how it starts. The page then lists that service's chat models and picks a small current one; choose another in the menu. Use keys from one service at a time. In a Codespace or `.env`, set `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or `OPENROUTER_API_KEY`. Any other OpenAI-compatible service works with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODEL` (see `.env.example`). These runs use the same small, bounded requests as the free plan, on one model, with no daily budget. **The service bills your account**: a build is about 135K tokens on gpt-oss, and more on a model that thinks at length. The app counts tokens but does not know these services' prices, so it shows no cost for them. Groq is what Ledger Lab has been tuned and measured on.
 
 **Teaching it live.** [`teaching/live-session-deck-prompt.md`](teaching/live-session-deck-prompt.md) has a prompt for Claude Design that makes a slide deck for a 75-minute hands-on class, alternating teaching slides with "Do it now" steps in the app. [`teaching/after-the-kit.md`](teaching/after-the-kit.md) is what comes after the kit: checking the ledger, checking the fit to your problem, changing the method, a pilot and a reuse note.
 
@@ -126,6 +128,7 @@ After changing `kit/` or `site/example/`, run `python scripts/build_kit_download
 ## Test without a key
 
 `python tests/test_kit_skills.py` checks the kit zip, the skills and the two site downloads.
+`python tests/test_providers.py` checks keys of other services against a fake one that refuses what the real ones refuse. `E2E_KEYS=sk-mock` with `OPENAI_BASE_URL` set to the mock runs the end-to-end test as OpenAI.
 
 ```bash
 python tests/mock_groq.py 8765 &                                     # add 250000 as a second argument to mimic a paid plan

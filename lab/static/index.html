@@ -11,8 +11,8 @@
 <header class="top">
   <div class="brand"><span class="logo">◆</span> Ledger Lab <span class="sub">a paper and its code in, a verified ledger and transfer kit out</span></div>
   <div class="keybox">
-    <label for="key" class="keylabel">Groq key</label>
-    <input id="key" type="password" placeholder="gsk_…  (several: separate with commas)" autocomplete="off" spellcheck="false" aria-label="Groq API key">
+    <label for="key" class="keylabel">API key</label>
+    <input id="key" type="password" placeholder="Groq, OpenAI, Anthropic, Gemini or OpenRouter key" autocomplete="off" spellcheck="false" aria-label="API key">
     <select id="model" aria-label="Main model"></select>
     <button id="checkKey" class="ghost">Check key</button>
     <span id="keyStatus" class="pill muted">no key</span>
@@ -26,12 +26,12 @@
     <div class="side-h">Projects</div>
     <ul id="projects" class="plist"></ul>
     <div class="quota" id="quota">
-      <div class="side-h">Today's Groq budget</div>
+      <div class="side-h" id="quotaTitle">Today's Groq budget</div>
       <div id="quotaBars" class="muted small">Check your key to see limits.</div>
     </div>
     <div class="side-foot">
-      Key stays in this browser tab and in memory during a run. Never written to disk.
-      <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Getting a key</a>
+      Key stays in this browser tab and in memory during a run. Never written to disk. It is sent only to its own service. Groq has a free plan; the others bill your account.
+      <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Getting a free Groq key</a>
     </div>
   </aside>
 
@@ -41,7 +41,7 @@
 <template id="tpl-home">
   <section class="hero">
     <h1>A paper and its code in. A verified ledger and a transfer kit out.</h1>
-    <p>Paste a paper link or PDF and the authors' code. Agents on Groq read every part, record each claim with its quote, run the authors' code to check what they can, attack their own ledger and settle what the evidence allows. You get the ledger back, plus a transfer card, a reuse checklist and a code map.</p>
+    <p>Paste a paper link or PDF and the authors' code. Agents read every part, record each claim with its quote, run the authors' code to check what they can, attack their own ledger and settle what the evidence allows. You get the ledger back, plus a transfer card, a reuse checklist and a code map.</p>
     <ol class="flowmini" aria-label="What happens">
       <li><b>Read</b><span>paper and code, part by part</span></li>
       <li><b>Check</b><span>run the authors' code</span></li>

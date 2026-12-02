@@ -30,7 +30,7 @@ with zipfile.ZipFile(zbuf, "w") as z:
     z.writestr("toy-repo/toy/est.py", "def shrink(x, k=0.5):\n    m = sum(x) / len(x)\n    return k * m\n")
 
 r = requests.post(f"{APP}/api/check-key", json={"model": "openai/gpt-oss-120b"}, headers=H).json()
-print("check-key:", {k: r[k] for k in ("ok", "tpm", "free_tier_likely", "router_models")})
+print("check-key:", {k: r[k] for k in ("ok", "provider", "tpm", "free_tier_likely", "router_models")})
 pid = requests.post(f"{APP}/api/projects", data={"name": "Toy"}, files={"paper": ("p.pdf", pdf, "application/pdf"),
                     "code_zip": ("c.zip", zbuf.getvalue(), "application/zip")}).json()["id"]
 print("project", pid)

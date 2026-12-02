@@ -18,10 +18,13 @@
   },
   "secrets": {
     "GROQ_API_KEY": {
-      "description": "Required: your Groq API key from console.groq.com/keys."
+      "description": "Your Groq API key from console.groq.com/keys (free plan). Leave blank to use another service's key below."
     },
     "GROQ_API_KEY_2": {
       "description": "Optional: a key from a second Groq organisation. It doubles the free daily budget. Leave blank if you have one key."
+    },
+    "OPENAI_API_KEY": {
+      "description": "Optional, instead of Groq: an OpenAI API key. OpenAI bills your account for each build. Anthropic, Gemini and OpenRouter keys can be pasted in the app."
     }
   },
   "customizations": {

@@ -24,7 +24,8 @@ from sse_starlette.sse import EventSourceResponse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pipeline as P  # noqa: E402
-from groq_client import PRICES, check_key, quota_report, split_keys  # noqa: E402
+from groq_client import PRICES, GroqError, check_key, quota_report, resolve_model, split_keys  # noqa: E402
+from providers import env_keys as _env_keys, provider_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = Path(__file__).resolve().parent / "static"
@@ -46,16 +47,10 @@ def _load_dotenv():
 _load_dotenv()
 
 
-def _env_keys() -> str:
-    """GROQ_API_KEY, then GROQ_API_KEY_2 ... GROQ_API_KEY_9, then GROQ_API_KEYS (comma-separated)."""
-    names = ["GROQ_API_KEY"] + [f"GROQ_API_KEY_{i}" for i in range(2, 10)] + ["GROQ_API_KEYS"]
-    return ",".join(os.environ[n] for n in names if os.environ.get(n, "").strip())
-
-
 def _key(header: str | None) -> str:
     k = (header or "").strip() or _env_keys()
     if not k:
-        raise HTTPException(400, "No Groq key. Paste it in the box at the top of the page.")
+        raise HTTPException(400, "No API key. Paste it in the box at the top of the page.")
     return k
 
 
@@ -79,7 +74,7 @@ def index():
 @app.get("/api/config")
 def config():
     return {"models": list(PRICES), "default_model": os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b"),
-            "key_in_env": bool(_env_keys()), "in_codespace": os.environ.get("CODESPACES") == "true", "keys_in_env": len(split_keys(_env_keys())), "arms": P.ARMS, "stages": P.STAGES,
+            "key_in_env": bool(_env_keys()), "env_provider": provider_of(split_keys(_env_keys())[0]).id if _env_keys() else None, "in_codespace": os.environ.get("CODESPACES") == "true", "keys_in_env": len(split_keys(_env_keys())), "arms": P.ARMS, "stages": P.STAGES,
             "stage_titles": P.STAGE_TITLES, "build_stages": P.BUILD_STAGES, "eval_stages": P.EVAL_STAGES,
             "categories": P.CATEGORIES}
 
@@ -87,7 +82,10 @@ def config():
 @app.post("/api/check-key")
 async def api_check_key(request: Request, x_groq_key: str | None = Header(None)):
     body = await request.json()
-    return await asyncio.to_thread(check_key, _key(x_groq_key), body.get("model", "openai/gpt-oss-120b"))
+    try:
+        return await asyncio.to_thread(check_key, _key(x_groq_key), body.get("model") or "openai/gpt-oss-120b")
+    except GroqError as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/quota")
@@ -160,7 +158,12 @@ async def run(pid: str, request: Request, x_groq_key: str | None = Header(None))
     stages = [s for s in body.get("stages", []) if s in P.STAGES]
     if not stages:
         raise HTTPException(400, "no stages given")
-    r = P.Runner(p, stages, _key(x_groq_key), body.get("model") or "openai/gpt-oss-120b", body.get("options") or {})
+    key = _key(x_groq_key)
+    try:
+        model = await asyncio.to_thread(resolve_model, key, body.get("model"))
+    except GroqError as e:
+        raise HTTPException(400, str(e))
+    r = P.Runner(p, stages, key, model, body.get("options") or {})
     RUNNERS[pid] = r
     r.start()
     return {"started": stages}
@@ -277,7 +280,7 @@ async def api_transfer(pid: str, request: Request, x_groq_key: str | None = Head
     p = _project(pid)
     body = await request.json()
     try:
-        return await asyncio.to_thread(P.transfer, p, _key(x_groq_key), body.get("model") or "openai/gpt-oss-120b",
+        return await asyncio.to_thread(P.transfer, p, _key(x_groq_key), resolve_model(_key(x_groq_key), body.get("model")),
                                        body.get("scenario", ""), body.get("answers", ""))
     except Exception as e:  # noqa: BLE001
         raise HTTPException(400, str(e))
