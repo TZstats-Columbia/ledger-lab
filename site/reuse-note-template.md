@@ -1,4 +1,6 @@
-Method: <paper title>, commit <sha>
+Method: <paper title>
+Paper: <link>
+Code: <repository link>, commit <sha>
 Decision: go | go with changes | no-go
 
 Relied on: <ledger ids, PROVEN / SHOWN / MEASURED only>

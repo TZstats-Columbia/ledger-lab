@@ -46,7 +46,9 @@ Write what you relied on, what you checked, what you changed and what happened, 
 ### Reuse note template
 
 ```
-Method: <paper title>, commit <sha>
+Method: <paper title>
+Paper: <link>
+Code: <repository link>, commit <sha>
 Decision: go | go with changes | no-go
 
 Relied on: <ledger ids, PROVEN / SHOWN / MEASURED only>

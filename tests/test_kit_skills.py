@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -37,6 +38,18 @@ def test_downloads_are_current():
         z = zipfile.ZipFile(ROOT / "site" / name)
         assert {n: z.read(n) for n in z.namelist()} == files, f"run scripts/build_kit_downloads.py: {name} is stale"
     assert "transfer-kit/ledger.yaml" in files and "transfer-kit/START-HERE.md" in files
+
+
+def test_source_info():
+    z = zipfile.ZipFile(ROOT / "site" / "example-kit.zip")
+    info = json.loads(z.read("transfer-kit/source.json"))
+    assert info["title"] == "Target-Aware Linear Regression Under Distribution Shift"
+    assert info["paper_url"].endswith("2606.22775") and "github.com/" in info["code_url"] and info["commit"] == "ab25485"
+    start = z.read("transfer-kit/START-HERE.md").decode()
+    assert all(info[k] in start for k in ("title", "paper_url", "code_url", "commit"))
+    assert B.P.arxiv_id("https://arxiv.org/pdf/2606.22775v2") == "2606.22775"
+    assert B.P.arxiv_id("", "arXiv:2606.22775v2 [stat.ME] 23 Jun 2026") == "2606.22775"
+    assert B.P.arxiv_id("", "see arXiv:2301.09633 for details") is None        # a citation, not the stamp
 
 
 def test_blind_check():

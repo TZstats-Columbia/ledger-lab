@@ -2,6 +2,7 @@
   "id": "20261121-193637-2ca9",
   "name": "Target-aware linear regression (sample run)",
   "title_guess": "Target-Aware Linear Regression",
+  "title": "Target-Aware Linear Regression Under Distribution Shift",
   "created": "2026-11-21T19:36:38",
   "paper_url": "https://arxiv.org/abs/2606.22775",
   "code_url": "https://github.com/TZstats-Columbia/target-aware-linear-regression",

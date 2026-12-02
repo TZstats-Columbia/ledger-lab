@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import html
 import io
 import json
 import math
@@ -207,6 +208,31 @@ def fetch_pdf(url: str) -> bytes:
     return r.content
 
 
+def arxiv_id(url: str, text: str = "") -> str | None:
+    """The arXiv id in a link, or else in the stamp arXiv prints on a PDF's first page."""
+    m = re.search(r"arxiv\.org/(?:abs|pdf)/([\w.-]+/\d{7}|\d{4}\.\d{4,5})", url or "") or \
+        re.search(r"arXiv:([\w.-]+/\d{7}|\d{4}\.\d{4,5})v\d+\s+\[", (text or "")[:8000])
+    return m[1] if m else None
+
+
+def arxiv_title(aid: str) -> str | None:
+    """The paper's full title from its arXiv page, or None (no network, unknown id): never an error."""
+    try:
+        r = requests.get(f"https://arxiv.org/abs/{aid}", timeout=10, headers={"User-Agent": "ledger-lab/0.1 (research tool)"})
+        m = re.search(r'<meta name="citation_title" content="([^"]+)"', r.text) if r.ok else None
+        return " ".join(html.unescape(m[1]).split())[:300] if m else None
+    except requests.RequestException:
+        return None
+
+
+def source_info(p: Project) -> dict:
+    """What the kit is about: the paper's title and link, the authors' repository and the commit that was read."""
+    st = p.state()
+    title = st.get("title") or ((_ledger(p) or {}).get("paper") or {}).get("title") or st.get("title_guess") or st.get("name")
+    return {"title": title, "paper_url": st.get("paper_url") or None, "code_url": st.get("code_url") or None,
+            "commit": st.get("commit") or None, "code_links_in_paper": st.get("code_links_in_paper") or []}
+
+
 def _safe_extract(zf: zipfile.ZipFile, dest: Path):
     dest = dest.resolve()
     names = [n for n in zf.namelist() if not n.endswith("/")]
@@ -279,12 +305,16 @@ def create_project(name: str, pdf_bytes: bytes | None = None, paper_url: str = "
             commit = fetch_code(code_url, src / "code")
         suggestions = sorted(set(re.findall(r"https?://github\.com/[\w.-]+/[\w.-]+", text)))[:5]
         title = next((ln.strip() for ln in text.splitlines() if len(ln.strip()) > 15), name)[:200]
+        aid = arxiv_id(paper_url, text)
+        full = arxiv_title(aid) if aid else None
+        if aid and not paper_url:
+            paper_url = f"https://arxiv.org/abs/{aid}"     # an uploaded PDF that came from arXiv
     except Exception:
         shutil.rmtree(p.root, ignore_errors=True)
         raise
     n_code = sum(1 for f in (src / "code").rglob("*")
                  if f.is_file() and ".git" not in f.parts and f.suffix in CODE_SUFFIXES)
-    st = {"id": pid, "name": name or title, "title_guess": title, "created": now(), "paper_url": paper_url,
+    st = {"id": pid, "name": name or title, "title_guess": title, "title": full or title, "created": now(), "paper_url": paper_url,
           "code_url": code_url, "commit": commit, "paper_chars": len(text), "code_files": n_code,
           "code_links_in_paper": suggestions, "stages": {s: {"status": "pending"} for s in STAGES},
           "usage": {}, "questions_locked": False}
@@ -752,7 +782,7 @@ class Runner(threading.Thread):
         prog = json.loads(prog_f.read_text()) if prog_f.exists() else {"done": []}
         st = self.p.state()
         if not f.exists():
-            title = next((ln.strip() for ln in paper[:600].splitlines() if len(ln.strip()) > 12), st.get("name"))
+            title = st.get("title") or next((ln.strip() for ln in paper[:600].splitlines() if len(ln.strip()) > 12), st.get("name"))
             head = {"schema": "claim-ledger/v1",
                     "paper": {"title": title, "id": st.get("paper_url") or "uploaded PDF", "code": "source/code/",
                               "commit": st.get("commit"),
@@ -2758,13 +2788,17 @@ def kit_skill_files() -> list[tuple[Path, str]]:
 
 def kit_zip(p: Project) -> bytes:
     buf = io.BytesIO()
-    st = p.state()
+    info = source_info(p)
+    about = (f"**This kit is about:** {info['title']}\n\n- Paper: {info['paper_url'] or 'no link recorded (the PDF was uploaded)'}\n"
+             f"- Authors' code: {info['code_url'] or 'no link recorded'}, commit {info['commit'] or 'unknown'}\n")
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for f, rel in kit_skill_files():
-            z.write(f, f"transfer-kit/{rel}")
-        z.writestr("transfer-kit/source.json", json.dumps(
-            {"paper": st.get("name"), "paper_url": st.get("paper_url") or None, "code_url": st.get("code_url") or None,
-             "commit": st.get("commit") or None}, indent=2))
+            if rel == "START-HERE.md":
+                head, rest = f.read_text(encoding="utf-8").split("\n", 1)
+                z.writestr(f"transfer-kit/{rel}", f"{head}\n\n{about}{rest}")
+            else:
+                z.write(f, f"transfer-kit/{rel}")
+        z.writestr("transfer-kit/source.json", json.dumps(info, indent=2, ensure_ascii=False))
         for f in list(KIT_FILES) + ["ledger-v1.yaml", "stats.json", "adversary-round1.json"]:
             if (p.k / f).exists():
                 z.write(p.k / f, f"transfer-kit/{f}")

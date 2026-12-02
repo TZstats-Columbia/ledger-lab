@@ -49,7 +49,7 @@ python lab/app.py                                      # open http://127.0.0.1:8
    | `method_digest.md` | the whole ledger as compact text, for an assistant to read instead of the paper |
    | `author-questions.md`, `ledger.yaml`, `ledger-v1.yaml`, `checks/`, `stats.json` | the rest |
 
-   The zip also has `START-HERE.md` and two guided skills for Claude (from `kit/`), which ask one question at a time:
+   The zip also has `source.json` (the paper's title and link, the repository link and the commit), `START-HERE.md` and two guided skills for Claude (from `kit/`), which ask one question at a time:
 
    - [`use-this-method`](kit/.claude/skills/use-this-method/SKILL.md): does the method fit your problem? Ends with a decision, a pilot plan and a reuse note.
    - [`reproduce-a-result`](kit/.claude/skills/reproduce-a-result/SKILL.md): is the ledger enough to rebuild a function? It writes the function from the kit alone, freezes it, and only then gets the authors' code and scores the two against each other. It is a simple, single-agent version of the reproduction step in executable-paper: one function, one attempt, and the blindness rests on instructions plus a hash check, not on a sandbox.

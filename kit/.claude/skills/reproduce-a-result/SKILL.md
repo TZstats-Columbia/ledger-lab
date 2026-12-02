@@ -18,9 +18,9 @@ The question is: **is the ledger enough to rebuild the method?** That only means
 
 ## 1. Read the kit
 
-Find the folder that holds `ledger.yaml`, without opening that file. Read `method_digest.md`, `code-map.md` and `source.json` (links to the paper and code, if present: do not follow them yet).
+Find the folder that holds `ledger.yaml`, without opening that file. Read `method_digest.md`, `code-map.md` and `source.json` (the paper's title and link, the authors' repository and the commit; do not follow the links yet). If `source.json` is missing or a link is null, ask for it in step 4, not now.
 
-Tell the user in two sentences what will happen: you write one function from the ledger, freeze it, then compare it with the authors' code.
+Name the paper, then tell the user in two sentences what will happen: you write one function from the ledger, freeze it, then compare it with the authors' code.
 
 ## 2. Ask
 
@@ -49,7 +49,7 @@ Tell the user it is frozen and what the gaps are.
 
 ## 4. Get the authors' code and compare
 
-Only now. If the user agreed in step 2, get the code at the commit in `source.json` or `ledger.yaml`. If there is no network, ask them to attach the code as a zip. Put it in `my-reproduction/authors-code/`. Look at what it runs on import before you run it, and ask before installing anything.
+Only now. If the user agreed in step 2, clone `code_url` and check out `commit`, both from `source.json`. If there is no link, ask for it (`code_links_in_paper` may have it). If the commit is "unversioned", use the newest one and say so in the report. If there is no network, ask them to attach the code as a zip. Put it in `my-reproduction/authors-code/`. Look at what it runs on import before you run it, and ask before installing anything.
 
 Write `my-reproduction/<function>/reference.py`: a function with the same name and arguments that **calls** the authors' function and only converts inputs and outputs. Do not rewrite the method in it. Then:
 
@@ -73,6 +73,7 @@ The likely cause is one of: **missing from the ledger**, **ledger unclear**, **l
 ## 6. Conclude
 
 Write `report.md`, at most one page, and give the same in the chat in under 150 words:
+- the paper's title and link, and the repository and commit you compared with;
 - the frozen score ("7 of 8 cases match the authors' code"), and the paper's number if there was one;
 - the answer: was the ledger enough for this function? If gaps were filled from general knowledge, the answer is at most "partly", even with a full score;
 - the ledger items to fix, by id;
