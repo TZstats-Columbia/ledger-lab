@@ -49,6 +49,11 @@ python lab/app.py                                      # open http://127.0.0.1:8
    | `method_digest.md` | the whole ledger as compact text, for an assistant to read instead of the paper |
    | `author-questions.md`, `ledger.yaml`, `ledger-v1.yaml`, `checks/`, `stats.json` | the rest |
 
+   The zip also has `START-HERE.md` and two guided skills for Claude (from `kit/`), which ask one question at a time:
+
+   - [`use-this-method`](kit/.claude/skills/use-this-method/SKILL.md): does the method fit your problem? Ends with a decision, a pilot plan and a reuse note.
+   - [`reproduce-a-result`](kit/.claude/skills/reproduce-a-result/SKILL.md): is the ledger enough to rebuild a function? It writes the function from the kit alone, freezes it, and only then gets the authors' code and scores the two against each other. It is a simple, single-agent version of the reproduction step in executable-paper: one function, one attempt, and the blindness rests on instructions plus a hash check, not on a sandbox.
+
    The **Overview** tab shows how much smaller the outputs are than the paper and code, the tokens spent by step and by model, and how many reads of the digest pay back the build.
 4. **Optional: test it.** The **Test it** tab runs Study 1: an independent agent that never sees the ledger writes questions with gold answers; **you review the gold answers and lock them**; then *closed book* (one paragraph), an *unverified summary* and the *ledger* answer from their own material only, and a blind grader scores every answer 0–2 and flags overclaims. Five arms (adding the final package and the raw paper and code) on the Developer plan. On one free key the test usually needs a second day or a second key.
 
@@ -106,6 +111,7 @@ lab/                 the app: app.py (server), pipeline.py (stages, metrics, rep
                      budget), prompts/, static/ (the page)
 framework/           a pinned copy of the executable-paper framework: the claim-ledger skill (rules, schema, templates,
                      scripts), the extractor and adversary prompts. SOURCE.md says which commit.
+kit/                 START-HERE.md and the two guided skills that go into every kit zip
 site/                the student front page (static), with a replay of a real run in site/example/
 samples/             finished builds that open and replay in the app without a key
 scripts/sync_framework.py   refresh framework/ from a clone of executable-paper
@@ -115,7 +121,11 @@ workspaces/          your projects (git-ignored)
 
 To change the method, change it in executable-paper and run `python scripts/sync_framework.py ../executable-paper`. Do not edit `framework/` here.
 
+After changing `kit/` or `site/example/`, run `python scripts/build_kit_downloads.py` to refresh the two zips in `site/`, then redeploy the site.
+
 ## Test without a key
+
+`python tests/test_kit_skills.py` checks the kit zip, the skills and the two site downloads.
 
 ```bash
 python tests/mock_groq.py 8765 &                                     # add 250000 as a second argument to mimic a paid plan

@@ -423,6 +423,7 @@ function renderHeader() {
     dl = document.createElement("a");
     dl.id = "kitBtn"; dl.className = "btn primary"; dl.textContent = "Download the kit (.zip)";
     dl.href = `/api/projects/${CUR}/kit.zip`;
+    dl.title = "Includes two guided skills for Claude: use the method on your own problem, or reproduce a result. Open START-HERE.md in the zip.";
     $(".runctl").append(dl);
   }
   if (dl) dl.hidden = !built;

@@ -62,6 +62,8 @@ print("stats:", {"input": stats["input"]["tokens"], "outputs": stats["output_tok
                  "build_tokens": stats["spent"]["build_tokens"]})
 kz = zipfile.ZipFile(io.BytesIO(requests.get(f"{APP}/api/projects/{pid}/kit.zip").content))
 print("kit.zip:", sorted(kz.namelist())[:12])
+assert {"transfer-kit/START-HERE.md", "transfer-kit/source.json", "transfer-kit/.claude/skills/use-this-method/SKILL.md",
+        "transfer-kit/.claude/skills/reproduce-a-result/SKILL.md"} <= set(kz.namelist()), "the kit zip lacks the skills"
 card = requests.get(f"{APP}/api/projects/{pid}/file", params={"path": "output/knowledge/transfer-card.md"}).text
 assert "## Mechanism" in card and "## Go / no-go gate" in card, card[:400]
 evs = [json.loads(x) for x in requests.get(f"{APP}/api/projects/{pid}/file", params={"path": "events.jsonl"}).text.splitlines()]

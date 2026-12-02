@@ -2373,6 +2373,7 @@ def report_md(p: Project, r: dict) -> str:
 # such call (prompt + completion), measured on the live run of 13 Nov 2026.
 # =============================================================================== transfer kit and run statistics
 
+KIT_SKILLS = Path(__file__).resolve().parents[1] / "kit"     # START-HERE.md and the guided skills
 KIT_FILES = {
     "transfer-card.md": "what the method needs, preserves and promises, and where it breaks",
     "reuse-checklist.md": "a checklist to work through before reusing the method",
@@ -2749,9 +2750,21 @@ def run_stats(p: Project) -> dict:
     }
 
 
+def kit_skill_files() -> list[tuple[Path, str]]:
+    """START-HERE.md and the guided skills that go into every kit: (file, path inside the kit)."""
+    return [(f, f.relative_to(KIT_SKILLS).as_posix()) for f in sorted(KIT_SKILLS.rglob("*"))
+            if f.is_file() and "__pycache__" not in f.parts and f.name != ".DS_Store"]
+
+
 def kit_zip(p: Project) -> bytes:
     buf = io.BytesIO()
+    st = p.state()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for f, rel in kit_skill_files():
+            z.write(f, f"transfer-kit/{rel}")
+        z.writestr("transfer-kit/source.json", json.dumps(
+            {"paper": st.get("name"), "paper_url": st.get("paper_url") or None, "code_url": st.get("code_url") or None,
+             "commit": st.get("commit") or None}, indent=2))
         for f in list(KIT_FILES) + ["ledger-v1.yaml", "stats.json", "adversary-round1.json"]:
             if (p.k / f).exists():
                 z.write(p.k / f, f"transfer-kit/{f}")
