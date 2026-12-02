@@ -229,7 +229,7 @@
     <li><b>Open the app</b>If VS Code asks whether you trust the authors of the files, click <em>Trust Folder &amp; Continue</em>. A start page opens with an <em>Open Ledger Lab</em> link. Click it and the app opens in a new tab.</li>
     <li><b>Build the class example</b>The <em>New paper</em> form is already filled in with the class paper and its code. Click <em>Build the ledger</em>. That is the last click. For another paper, click <em>Clear the example</em> and give an arXiv link or a PDF, and the GitHub link to the authors' code or a zip of it.</li>
     <li><b>Watch it run</b>The six steps light up as they work. The activity feed says what each part produced and what the model is thinking, and a short card explains each stage when it finishes.</li>
-    <li><b>Take the kit</b>Read the transfer card and the reuse checklist in the app, or click <em>Download the kit</em> for everything as a zip.</li>
+    <li><b>Take the kit</b>Read the transfer card and the reuse checklist in the app, or click <em>Download the kit</em> for everything as a zip. The zip includes two <a href="#skills">guided skills</a> for Claude.</li>
   </ol>
   </section>
 
@@ -261,6 +261,23 @@
     <div class="card bars"><h3>Tokens spent, by step</h3><div id="spent"></div>
       <p class="small" id="spentNote"></p></div>
   </div>
+
+  <section class="narrow" id="skills">
+  <h2>Use the kit with Claude</h2>
+  <p class="sub">The kit zip includes two guided skills. Each asks you one question at a time, does the work and ends with a conclusion.</p>
+  <div class="tablewrap"><table>
+    <tr><th>Skill</th><th>What it asks</th><th>What you get</th></tr>
+    <tr><td><code>use-this-method</code></td><td>Your problem, your data, your baseline, and whether the key assumptions hold for you</td><td>Go, go with changes or no-go, a pilot plan and a filled-in reuse note</td></tr>
+    <tr><td><code>reproduce-a-result</code></td><td>Which result to rebuild, and whether you can run the authors' code</td><td>A score against the authors' code, and the ledger items to fix</td></tr>
+  </table></div>
+  <ol class="steps">
+    <li><b>In the Claude app</b>Turn on code execution, attach the kit zip to a new chat and send: <em>Unzip this, read START-HERE.md, and run the use-this-method skill with me.</em></li>
+    <li><b>In Claude Code</b>Unzip the kit, open the <code>transfer-kit</code> folder and type <code>/use-this-method</code> or <code>/reproduce-a-result</code>.</li>
+    <li><b>Already have a kit without the skills?</b>Attach <code>ledger-skills.zip</code> next to your kit zip and send the same message. No need to build again.</li>
+  </ol>
+  <div class="cta" style="margin-top:16px"><a class="btn" href="ledger-skills.zip" download>Download the skills</a><a class="btn" href="example-kit.zip" download>Download the example kit</a></div>
+  <p class="small">The example kit is the class paper's, with the skills in it. Do not share confidential or personal data with the skills: a description of your data is enough. <code>reproduce-a-result</code> runs the authors' code, and asks first.</p>
+  </section>
 
   <section class="narrow" id="next">
   <h2>After the kit: evaluate, fix, use</h2>

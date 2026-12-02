@@ -4,6 +4,8 @@ The kit tells you what a paper and its code support. It does not decide whether 
 
 The app cannot edit ledger items. Keep corrections and decisions in a reuse note (template at the end), citing ledger ids.
 
+**Guided version.** The kit zip includes two skills for Claude. `use-this-method` takes you through steps 2 to 5 by asking one question at a time, and writes the decision, the pilot plan and the reuse note. `reproduce-a-result` tests whether the ledger is enough to rebuild one of the paper's functions. Open `START-HERE.md` in the zip. Step 1 is still yours.
+
 ## 1. Check the ledger (about 10 minutes)
 
 The ledger was written by free models. Before you rely on it, spot-check it.
@@ -44,7 +46,9 @@ Write what you relied on, what you checked, what you changed and what happened, 
 ### Reuse note template
 
 ```
-Method: <paper title>, commit <sha>
+Method: <paper title>
+Paper: <link>
+Code: <repository link>, commit <sha>
 Decision: go | go with changes | no-go
 
 Relied on: <ledger ids, PROVEN / SHOWN / MEASURED only>
