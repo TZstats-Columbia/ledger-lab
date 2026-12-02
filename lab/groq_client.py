@@ -1,5 +1,8 @@
 """GroqCloud client (OpenAI-compatible chat completions) with a rate-limit-aware model router.
 
+Keys of other services (OpenAI, Anthropic, Gemini, OpenRouter, or any compatible one) go through the same client with
+one model at a time: see providers.py.
+
 Free plan (console.groq.com/docs/rate-limits, 2026-11-13): gpt-oss-120b, gpt-oss-20b and qwen3.8-27b each allow
 30 requests/min, 1K requests/day, 8K tokens/min and 200K tokens/day. A request bigger than the tokens-per-minute
 limit is refused outright (HTTP 413), so on the free plan every request must stay small (see agent.py, lean mode),
@@ -19,7 +22,11 @@ from pathlib import Path
 
 import requests
 
-BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+from providers import GROQ, chat_models, default_model, provider_of
+
+OTHER_TPM = 200_000             # assumed for other services until their headers say more
+THINK_ROOM = 4000               # other services' models may think inside the completion cap: room for that
+_DROP: dict[str, set] = {}      # learned: request fields a model refused
 
 # USD per million tokens (input, output). console.groq.com/docs/models, 2026-11-13.
 PRICES = {
@@ -107,7 +114,7 @@ class Usage:
         self.data = data or {}
 
     def add(self, label: str, model: str, usage: dict) -> None:
-        pin, pout = PRICES.get(model, (0.15, 0.60))
+        pin, pout = PRICES.get(model, (0.0, 0.0))            # other services: tokens are counted, prices are not known here
         p, c = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
         with self.lock:
             for key in (label, "_total", "model:" + model):
@@ -212,7 +219,9 @@ def quota_report(keys: list[str] | None = None) -> dict:
     out = {"date": q["date"], "models": {}}
     now = time.time()
     ids = {key_id(k) for k in keys} if keys else None
-    for m in PRICES:
+    other = keys and provider_of(keys[0]) is not GROQ
+    seen = sorted({ln.split("|", 1)[1] for ln in list(q["headers"]) + list(q["lanes"]) if ln.split("|", 1)[0] in (ids or ())})
+    for m in (seen if other else PRICES):
         lanes = sorted({ln for ln in list(q["headers"]) + list(q["lanes"]) if ln.endswith("|" + m)
                         and (ids is None or ln.split("|", 1)[0] in ids)})
         if not lanes:
@@ -224,8 +233,8 @@ def quota_report(keys: list[str] | None = None) -> dict:
         free, ages, resets = True, [], []
         for ln in lanes:
             h = q["headers"].get(ln, {})
-            t = float(h.get("x-ratelimit-limit-tokens") or FREE_TPM)
-            free = free and t < 50000
+            t = float(h.get("x-ratelimit-limit-tokens") or (OTHER_TPM if other else FREE_TPM))
+            free = free and t < 50000 and not other
             age = now - h.get("at", now)
             left = float(h.get("x-ratelimit-remaining-tokens") or t)
             tpm += t
@@ -294,10 +303,15 @@ class Router:
         self.keys = list(keys)
         # interleave so that consecutive lanes differ in model first, then in key
         self.lanes = [(k, m, lane_name(k, m)) for m in self.models for k in self.keys]
+        for k, _, n in self.lanes:
+            if provider_of(k) is not GROQ:
+                self.daily_budget = 10 ** 12                   # no free daily budget to keep to
+                with _LLOCK:
+                    _lane_state(n)["default_tpm"] = OTHER_TPM
 
     @staticmethod
     def _tpm(st) -> int:
-        return st["tpm"] or FREE_TPM
+        return st["tpm"] or st.get("default_tpm") or FREE_TPM
 
     def smallest_tpm(self) -> int:
         with _LLOCK:
@@ -309,11 +323,11 @@ class Router:
 
     @staticmethod
     def _avail(st, now) -> float:
-        tpm = (st["tpm"] or FREE_TPM) * st.get("eff", 1.0)
+        tpm = Router._tpm(st) * st.get("eff", 1.0)
         if st["left"] is None:
             base = tpm
         else:
-            base = min(tpm, st["left"] - (st["tpm"] or FREE_TPM) * (1 - st.get("eff", 1.0))
+            base = min(tpm, st["left"] - Router._tpm(st) * (1 - st.get("eff", 1.0))
                        + max(0.0, now - st["at"]) * tpm / 60)
         return base - st["inflight"]
 
@@ -413,7 +427,7 @@ class Router:
             st = _lane_state(lane)
             st["busy"] += 1
             wait = min(300, 15 * 2 ** (st["busy"] - 1))
-        self.block(lane, wait, f"Groq is busy (HTTP 429: {said or 'no detail'})")
+        self.block(lane, wait, f"{provider_of(self.keys[0]).label} is busy (HTTP 429: {said or 'no detail'})")
 
     def block(self, lane: str, seconds: float, why: str, daily: bool = False):
         until = time.time() + seconds
@@ -463,11 +477,16 @@ def check_key(key: str, model: str) -> dict:
     keys = split_keys(key)
     if not keys:
         return {"ok": False, "error": "no key"}
-    out = {"ok": True, "keys": len(keys), "per_key": []}
+    one_provider(keys)
+    if provider_of(keys[0]) is not GROQ:
+        return check_other(keys, model)
+    out = {"ok": True, "keys": len(keys), "per_key": [], "provider": "groq", "provider_label": "Groq"}
+    model = model if model in PRICES else next(iter(PRICES))
+    out["model"] = model
     ids_all = None
     for k in keys:
         h = {"Authorization": f"Bearer {k}"}
-        r = requests.get(f"{BASE_URL}/models", headers=h, timeout=20)
+        r = requests.get(f"{GROQ.base}/models", headers=h, timeout=20)
         if r.status_code != 200:
             return {"ok": False, "error": f"key {key_id(k)}: HTTP {r.status_code}: {r.text[:200]}"}
         ids = sorted(m["id"] for m in r.json().get("data", []))
@@ -479,7 +498,7 @@ def check_key(key: str, model: str) -> dict:
                 body["reasoning_effort"] = "low"
             if "qwen" in m:
                 body["reasoning_effort"] = "none"
-            rr = requests.post(f"{BASE_URL}/chat/completions", headers=h, timeout=60, json=body)
+            rr = requests.post(f"{GROQ.base}/chat/completions", headers=h, timeout=60, json=body)
             _learn(lane_name(k, m), rr.headers)
             tpm = rr.headers.get("x-ratelimit-limit-tokens")
             info["models"][m] = {"status": rr.status_code, "tpm": int(float(tpm)) if tpm else None}
@@ -494,10 +513,63 @@ def check_key(key: str, model: str) -> dict:
     out["model_available"] = model in ids_all
     out["tpm"] = first.get("tpm")
     out["free_tier_likely"] = bool(out["tpm"] and out["tpm"] < 50000)
+    out["lean"] = out["free_tier_likely"]
     out["router_models"] = [m for m in PRICES if m in ids_all]
     if first.get("status") not in (200, None):
         out["chat_error"] = f"HTTP {first.get('status')} from {model}"
     return out
+
+
+def one_provider(keys: list[str]):
+    if len({provider_of(k).id for k in keys}) > 1:
+        raise GroqError("Use keys from one service at a time: these belong to "
+                        + " and ".join(sorted({provider_of(k).label for k in keys})) + ".")
+
+
+def check_other(keys: list[str], model: str) -> dict:
+    """The same check for a key of another service: its chat models, and one tiny request to the chosen one.
+    These runs use the lean harness too (small, bounded requests), with one model and no daily budget."""
+    p = provider_of(keys[0])
+    out = {"ok": True, "keys": len(keys), "per_key": [], "provider": p.id, "provider_label": p.label, "lean": True,
+           "free_tier_likely": False}
+    h = {"Authorization": f"Bearer {keys[0]}"}
+    r = requests.get(f"{p.base}/models", timeout=30, headers={"x-api-key": keys[0], "anthropic-version": "2023-06-01"}
+                     if p.id == "anthropic" else h, params={"limit": 1000} if p.id == "anthropic" else None)
+    if r.status_code in (400, 401, 403):
+        return {"ok": False, "error": f"{p.label} refused the key: HTTP {r.status_code}", "provider_label": p.label}
+    try:
+        ids = chat_models(p, [m["id"] for m in r.json().get("data", [])]) if r.ok else []
+    except ValueError:
+        ids = []
+    model = model if model in ids else default_model(p, ids) or model
+    out.update(models=ids or [model], model=model, model_available=True, router_models=[model])
+    for k in keys:
+        usage = Usage()
+        try:
+            Groq(k, model, usage, max_wait=0).chat([{"role": "user", "content": "Reply with OK."}], "check", max_tokens=32, effort="low")
+        except (GroqError, QuotaPaused) as e:
+            if re.search(r"HTTP 40[123]|no credit", str(e)):
+                return {"ok": False, "error": f"key {key_id(k)}: {str(e)[:200]}", "provider_label": p.label}
+            out["chat_error"] = str(e)[:200]
+        tpm = load_quota()["headers"].get(lane_name(k, model), {}).get("x-ratelimit-limit-tokens")
+        out["per_key"].append({"key": key_id(k), "models": {model: {"tpm": int(float(tpm)) if tpm else None}}})
+    out["tpm"] = out["per_key"][0]["models"][model]["tpm"]
+    return out
+
+
+def resolve_model(key: str, model: str | None) -> str:
+    """The model to use with this key: the one asked for if it belongs to the key's service, else its default."""
+    keys = split_keys(key)
+    one_provider(keys)
+    groq = provider_of(keys[0]) is GROQ
+    if groq:
+        return model if model in PRICES else next(iter(PRICES))
+    if model and (model not in PRICES or provider_of(keys[0]).id in ("openrouter", "custom")):
+        return model
+    info = check_other(keys[:1], "")
+    if not info["ok"]:
+        raise GroqError(info["error"])
+    return info["model"]
 
 
 def _is_daily(text: str, wait: float) -> bool:
@@ -518,8 +590,10 @@ class Groq:
                  fail_fast_daily: bool = False):
         self.keys = split_keys(key)
         if not self.keys:
-            raise GroqError("No Groq API key. Paste one at the top of the page (docs/GROQ.md).")
+            raise GroqError("No API key. Paste one at the top of the page.")
         self.key, self.model, self.usage, self.router = self.keys[0], model, usage, router
+        one_provider(self.keys)
+        self.provider = provider_of(self.key)
         if router is not None and not router.keys:
             router.set_keys(self.keys)
         self.cancel = cancel or threading.Event()
@@ -549,7 +623,7 @@ class Groq:
         while True:
             attempt += 1                                  # counts real requests only; waiting is bounded by time
             if attempt >= 40:
-                raise GroqError("Groq kept refusing the request (rate limits); try again later.")
+                raise GroqError(f"{self.provider.label} kept refusing the request (rate limits); try again later.")
             if self.cancel.is_set():
                 raise Cancelled()
             key, model, lane, need = self.key, self.model, lane_name(self.key, self.model), 0
@@ -579,8 +653,10 @@ class Groq:
                 body["reasoning_format"] = "parsed" if tools else "hidden"
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
+            if self.provider is not GROQ:
+                self._other_body(body, effort)
             try:
-                r = requests.post(f"{BASE_URL}/chat/completions", json=body,
+                r = requests.post(f"{self.provider.base}/chat/completions", json=body,
                                   headers={"Authorization": f"Bearer {key}"}, timeout=900)
             except requests.RequestException as e:
                 if self.router:
@@ -593,6 +669,12 @@ class Groq:
                 self.router.release(lane, need, r.headers)
             else:
                 observe_headers(lane, r.headers)
+            if r.status_code == 400 and self.provider is not GROQ and self._refused_field(model, body, r.text):
+                continue
+            if r.status_code == 429 and self.provider is not GROQ and \
+                    re.search(r"insufficient_quota|credit balance|billing", r.text, re.I):
+                raise GroqError(f"{self.provider.label} says this key has no credit left. Add credit to the account, "
+                                "or use another key, then resume.")
             if r.status_code == 429:
                 ra = _retry_after(r)
                 daily = _is_daily(r.text, ra)
@@ -617,21 +699,23 @@ class Groq:
                             self.router.tighten(lane)
                         self.router.block(lane, max(ra, 3600) if daily and ra < 60 else ra,
                                           ("daily limit reached" if daily else "minute limit reached")
-                                          + (f" (Groq: {said})" if said else ""), daily=daily)
+                                          + (f" ({self.provider.label}: {said})" if said else ""), daily=daily)
                     else:
                         self.router.busy(lane, said)
                     continue
                 if ra > self.max_wait:
-                    raise QuotaPaused(f"Groq rate limit: retry after {_fmt_wait(ra)}. Run this step again later.")
-                self.log("wait", f"Groq HTTP 429; waiting {_fmt_wait(ra)}")
+                    raise QuotaPaused(f"{self.provider.label} rate limit: retry after {_fmt_wait(ra)}. Run this step again later.")
+                self.log("wait", f"{self.provider.label} HTTP 429; waiting {_fmt_wait(ra)}")
                 self._sleep(ra)
                 continue
-            if r.status_code in (500, 502, 503, 504):
-                self.log("wait", f"Groq HTTP {r.status_code}; retrying")
+            if r.status_code in (500, 502, 503, 504, 529):
+                if attempt > 8:
+                    raise GroqError(f"{self.provider.label} keeps failing (HTTP {r.status_code}); try again later.")
+                self.log("wait", f"{self.provider.label} HTTP {r.status_code}; retrying")
                 self._sleep(min(60, 5 * 2 ** min(attempt, 4)))
                 continue
             if r.status_code == 413:
-                raise RequestTooLarge(f"Groq HTTP 413 from {model}: the request (~{est_tokens(clean, tools, model)} tokens "
+                raise RequestTooLarge(f"{self.provider.label} HTTP 413 from {model}: the request (~{est_tokens(clean, tools, model)} tokens "
                                       "estimated) is larger than the minute limit.")
             if r.status_code == 400 and json_mode and "json" in r.text.lower():
                 json_mode = False                         # some models refuse JSON mode; ask in plain text instead
@@ -646,7 +730,7 @@ class Groq:
                 continue
             break
         if r.status_code != 200:
-            raise GroqError(f"Groq HTTP {r.status_code}: {r.text[:500]}")
+            raise GroqError(f"{self.provider.label} HTTP {r.status_code}: {r.text[:500]}")
         if self.router:
             self.router.ok(lane)
         data = r.json()
@@ -659,6 +743,35 @@ class Groq:
         msg["_model"] = model
         msg["_finish"] = data["choices"][0].get("finish_reason")     # "length" = cut off by the completion cap
         return msg
+
+
+    def _other_body(self, body: dict, effort: str):
+        """Adapt a request to a service other than Groq."""
+        model, p = body["model"], self.provider
+        for f in ("reasoning_format", "reasoning_effort"):
+            body.pop(f, None)
+        if re.match(r"(gpt-[5-9]|o\d|gemini)", model):
+            body["reasoning_effort"] = "low" if effort == "low" else "medium"
+        if body["max_completion_tokens"] <= 8000:
+            body["max_completion_tokens"] += THINK_ROOM
+        if not p.json_object:
+            body.pop("response_format", None)
+        if not p.temperature:
+            body.pop("temperature", None)
+        for f in _DROP.get(model, ()):
+            if f == "max_completion_tokens":
+                body["max_tokens"] = body.pop(f)
+            else:
+                body.pop(f, None)
+
+    @staticmethod
+    def _refused_field(model: str, body: dict, text: str) -> bool:
+        """If the refusal names an optional field we sent, remember to leave it out for this model and say so."""
+        for f in ("temperature", "reasoning_effort", "response_format", "max_completion_tokens"):
+            if f in body and f in text:
+                _DROP.setdefault(model, set()).add(f)
+                return True
+        return False
 
 
 def _clean(m: dict) -> dict:

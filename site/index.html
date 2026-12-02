@@ -225,7 +225,7 @@
   <section class="narrow" id="start">
   <h2>Start in five minutes</h2>
   <ol class="steps">
-    <li><b>Open a Codespace with your key</b>Click <em>Open in GitHub Codespaces</em>. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. This one is required. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. Then click <em>Create codespace</em>.</li>
+    <li><b>Open a Codespace with your key</b>Click <em>Open in GitHub Codespaces</em>. GitHub opens in a new tab. Under <em>Recommended secrets</em>, paste your Groq key into <code>GROQ_API_KEY</code>. <code>GROQ_API_KEY_2</code> is optional: a key from a second Groq organisation doubles the daily budget. To use OpenAI instead, leave the Groq boxes empty and fill <code>OPENAI_API_KEY</code>. Anthropic, Gemini and OpenRouter keys can be pasted in the app. Only Groq has the free plan described below; the others bill your account. Then click <em>Create codespace</em>.</li>
     <li><b>Open the app</b>If VS Code asks whether you trust the authors of the files, click <em>Trust Folder &amp; Continue</em>. A start page opens with an <em>Open Ledger Lab</em> link. Click it and the app opens in a new tab.</li>
     <li><b>Build the class example</b>The <em>New paper</em> form is already filled in with the class paper and its code. Click <em>Build the ledger</em>. That is the last click. For another paper, click <em>Clear the example</em> and give an arXiv link or a PDF, and the GitHub link to the authors' code or a zip of it.</li>
     <li><b>Watch it run</b>The six steps light up as they work. The activity feed says what each part produced and what the model is thinking, and a short card explains each stage when it finishes.</li>
@@ -322,7 +322,7 @@
   <h2>If something stops</h2>
   <ul class="plain">
     <li><b>"Paused" or "out of quota".</b> Today's free budget ran out. Your progress is saved part by part. Click <em>Resume the build</em> after the daily reset.</li>
-    <li><b>"Pausing for Groq's free-plan limits" in the feed.</b> Normal. A model hit its per-minute limit, so the run waits a few seconds or moves to another model. The line says which model and why.</li>
+    <li><b>"Pausing for rate limits" in the feed.</b> Normal. A model hit its per-minute limit, so the run waits a few seconds or moves to another model. The line says which model and why.</li>
     <li><b>A model ran out of today's tokens.</b> The run moves its work to a model that still has budget instead of waiting for the reset.</li>
     <li><b>The Codespace stopped.</b> Codespaces stop after about 30 idle minutes. Open it again from github.com/codespaces. The app restarts by itself and your projects are still there.</li>
   </ul>
