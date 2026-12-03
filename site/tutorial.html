@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use the kit with Claude</title>
+<meta name="description" content="A walkthrough of the downloaded transfer kit in the Claude app: attach the zip, answer the use-this-method skill's questions, and get a go / no-go decision, a pilot plan and a reuse note.">
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1f23; --muted: #5d636e; --line: #e2e2dd; --soft: #f0f2f5;
+    --accent: #2f6fd6; --accent-ink: #ffffff; --est: #2f855a; --notest: #b45309; --warn-bg: #fff6e0;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36; --soft: #22262d;
+      --accent: #6a9cf0; --accent-ink: #0d1117; --est: #48bb78; --notest: #ed8936; --warn-bg: #2a2416;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #121417; --panel: #1a1d22; --ink: #e8e9ec; --muted: #9aa1ad; --line: #2b2f36; --soft: #22262d;
+    --accent: #6a9cf0; --accent-ink: #0d1117; --est: #48bb78; --notest: #ed8936; --warn-bg: #2a2416;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 16px 64px; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--muted); font-size: 14px; text-decoration: none; }
+  .brand b { color: var(--accent); }
+  h1 { font-size: 32px; line-height: 1.2; margin: 14px 0 12px; letter-spacing: -0.01em; }
+  h2 { font-size: 22px; margin: 44px 0 8px; }
+  p { margin: 0 0 12px; }
+  .lead { font-size: 18px; color: var(--muted); }
+  .small { font-size: 14px; color: var(--muted); }
+  a { color: var(--accent); }
+  code { font: 14px var(--mono); background: var(--soft); padding: 1px 6px; border-radius: 4px; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 8px; }
+  .btn { display: inline-flex; align-items: center; padding: 10px 16px; border-radius: 8px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); color: var(--ink); background: var(--panel); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  ol.walk { counter-reset: s; list-style: none; padding: 0; margin: 16px 0 0; display: grid; gap: 14px; }
+  ol.walk > li { counter-increment: s; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px 16px 58px; position: relative; }
+  ol.walk > li::before { content: counter(s); position: absolute; left: 18px; top: 16px; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 13px; }
+  ol.walk > li > b:first-child { display: block; margin-bottom: 4px; font-size: 17px; }
+  figure { margin: 12px 0 4px; }
+  figure img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #1a1a1a; }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 6px; }
+  .say { border-left: 3px solid var(--accent); background: var(--soft); padding: 8px 12px; border-radius: 6px; margin: 8px 0; font-size: 15px; }
+  .note { background: var(--warn-bg); border-left: 3px solid var(--notest); padding: 12px 16px; border-radius: 6px; margin: 14px 0; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  @media (max-width: 560px) { ol.walk > li { padding: 14px 14px 14px 48px; } ol.walk > li::before { left: 12px; } h1 { font-size: 27px; } }
+</style>
+</head>
+<body>
+<main>
+  <a class="brand" href="./"><b>&#9670;</b> Ledger Lab</a>
+  <h1>Use the kit with Claude</h1>
+  <p class="lead">You have built a ledger and downloaded the kit zip. This walkthrough shows what happens next, with screenshots from a real session: attach the zip in the Claude app, answer the <code>use-this-method</code> skill one question at a time, and finish with a decision you can act on.</p>
+  <p class="small">The session below used the class example kit and a made-up student problem: a model of hospital length of stay, trained at one hospital and used at another. Your own questions and answers will differ. Do not share confidential or personal data: a description of your data is enough.</p>
+  <div class="cta">
+    <a class="btn primary" href="example-kit.zip" download>Download the example kit</a>
+    <a class="btn" href="./#skills">Back to the student page</a>
+  </div>
+
+  <h2>Before you start</h2>
+  <ol class="walk">
+    <li><b>Get the kit zip</b>In Ledger Lab, open a finished build and click <em>Download the kit</em>. Or use the example kit above. Do not unzip it: Claude does that.</li>
+    <li><b>Turn on code execution</b>In the Claude app, open <em>Settings</em>, then <em>Capabilities</em>, and turn on <em>Code execution and file creation</em>. Claude needs it to open a zip. Use a normal chat: incognito chats cannot open zip files.</li>
+  </ol>
+
+  <h2>Walkthrough</h2>
+  <ol class="walk">
+    <li><b>Attach the zip and send one message</b>Start a new chat, attach the kit zip with <em>+</em>, and send:
+      <p class="say">Unzip this, read START-HERE.md, and run the use-this-method skill with me.</p>
+      <figure><img src="tutorial/01-attach.jpg" width="688" height="300" alt="The Claude message box with example-kit.zip attached and the message: Unzip this, read START-HERE.md, and run the use-this-method skill with me." loading="lazy"></figure>
+    </li>
+    <li><b>Claude reads the kit and explains the method</b>It names the paper and the authors' code from <code>source.json</code>, says what the method does in plain words, and lists what it needs, each with its ledger id and status. Then it asks the first of about eight questions.
+      <figure><img src="tutorial/02-skill-starts.jpg" width="800" height="765" alt="Claude's first reply: the paper title, the arXiv and GitHub links, what the method does, its three versions, and the assumptions it needs, each tagged with a ledger id such as A-REG-stable-conditional." loading="lazy"><figcaption>Every requirement comes with a ledger id you can look up in the kit.</figcaption></figure>
+    </li>
+    <li><b>Answer one question at a time</b>Describe your problem in your own words. Rough numbers are fine. The skill compares each answer with the ledger and says early when something may not fit.
+      <figure><img src="tutorial/03-flags-risk.jpg" width="800" height="622" alt="Claude replies to the student's description of predicting length of stay at Hospital B from Hospital A data. It notes that the published Hospital B figures fit the method's needs, and raises an early concern: length of stay is right-skewed, while the paper assumes Gaussian noise and Gaussian marginals." loading="lazy"><figcaption>An early warning: skewed length of stay against the paper's Gaussian assumptions, with the ids behind it.</figcaption></figure>
+    </li>
+    <li><b>It checks the kit, not just your answers</b>When a number in the kit matters to your decision, the skill traces it back to the ledger item it cites. Here it found that the transfer card's "about 10–15% less error" is not in the claim it cites, so it told the student to set the bar from their own pilot.
+      <figure><img src="tutorial/04-traces-claim.jpg" width="800" height="692" alt="Claude explains that the student's 200 labelled Hospital B stays are the most valuable test set, that the student's error metric differs from the paper's, and that the transfer card's 10 to 15 percent gain is not backed by the ledger claim it cites. It then asks whether the expected length of stay for the same patient is the same at both hospitals." loading="lazy"><figcaption>Free models wrote the ledger. The skill reads the evidence before relying on it, and so should you.</figcaption></figure>
+    </li>
+    <li><b>Where the ledger stops, it opens the paper</b>The ledger is a map of the paper and the code, not a replacement. When a question goes beyond it, the skill goes to the passage in the paper, cites it, and says which parts are the paper's and which are its own reading.
+      <figure><img src="tutorial/05-opens-paper.jpg" width="800" height="622" alt="After reading the paper on arxiv.org, Claude explains that the method needs the full covariance of the target inputs, that the paper does not cover skewed outcomes or a shifted conditional mean, and offers two fixes: borrow the correlations from Hospital A, or estimate them from more Hospital B records." loading="lazy"><figcaption>The paper and code stay the source. The ledger tells Claude where to look in them.</figcaption></figure>
+    </li>
+    <li><b>It sums up and asks you to correct it</b>Before deciding, the skill restates your problem and how each assumption fits: holds, mostly holds, fails partly, or unknown. Fix anything it got wrong. Here it also caught an assumption it had not asked about yet (independent stays).
+      <figure><img src="tutorial/06-confirms-summary.jpg" width="800" height="765" alt="Claude summarises the student's problem: goal, training data, target hospital, what is known about Hospital B, the baseline and the success bar, then starts listing how each assumption of the method fits." loading="lazy"><figcaption>Check this summary carefully: the decision is built on it.</figcaption></figure>
+    </li>
+    <li><b>The decision, and four files to keep</b>The session ends with <em>go</em>, <em>go with changes</em> or <em>no-go</em>, the main reason, the biggest open risk and the first thing to do. It writes four files you can download: <code>decision.md</code>, <code>pilot.md</code> (the pilot next to your baseline), <code>reuse-note.md</code> (what you relied on, with ledger ids) and <code>answers.md</code> (your answers). It also names two ledger items to check against the paper yourself.
+      <figure><img src="tutorial/07-decision.jpg" width="800" height="742" alt="Claude's final reply on the left, with the biggest open risk, the first thing to do, two ledger items to check, and four downloadable files: Decision, Pilot, Reuse note and Answers. On the right, decision.md is open: Decision: go with changes, followed by the reasons." loading="lazy"><figcaption>Here: go with changes. Worth a pilot, but none of the paper's proofs cover the student's setting.</figcaption></figure>
+    </li>
+  </ol>
+
+  <h2>The questions in this session</h2>
+  <div class="tablewrap"><table>
+    <tr><th>The skill asked</th><th>The example answer</th></tr>
+    <tr><td>What are you predicting, and in which two settings?</td><td>Length of stay. Trained at Hospital A, used at Hospital B, which has older patients. B is known only from published means and spreads.</td></tr>
+    <tr><td>What is your training data like?</td><td>About 4,000 stays, 2022–2024. Right-skewed: median 4 days, a few over 30.</td></tr>
+    <tr><td>What do you do today?</td><td>Ordinary least squares fitted at A, applied as-is at B.</td></tr>
+    <tr><td>What would make the method worth it?</td><td>At least 10% lower mean absolute error at B, tested on 200 labelled B stays.</td></tr>
+    <tr><td>Is the same patient's expected stay the same at both hospitals?</td><td>Mostly, but B discharges to rehab faster, so about a day shorter.</td></tr>
+    <tr><td>How were B's figures produced?</td><td>A 2024 report of about 6,000 adult stays. Same-day counting unknown.</td></tr>
+    <tr><td>Do you know how age and the labs move together at B?</td><td>No, only each one's mean and spread.</td></tr>
+    <tr><td>Can you get more B records without outcomes?</td><td>About 1,000 more, with age and labs only.</td></tr>
+  </table></div>
+
+  <h2>In Claude Code instead</h2>
+  <ol class="walk">
+    <li><b>Unzip and open the folder</b>Unzip the kit and open the <code>transfer-kit</code> folder in Claude Code.</li>
+    <li><b>Run the skill</b>Type <code>/use-this-method</code>. The questions and the conclusion are the same as above.</li>
+  </ol>
+
+  <h2>Good to know</h2>
+  <div class="note">The second skill, <code>reproduce-a-result</code>, rebuilds one of the paper's results and scores it against the authors' code. It runs the authors' code, and asks before it does. Start it the same way, with <em>run the reproduce-a-result skill</em>.</div>
+  <p>Already have a kit from before the skills existed? Attach <a href="ledger-skills.zip" download><code>ledger-skills.zip</code></a> next to it and send the same message.</p>
+  <p>After the session, follow <a href="./#next">After the kit</a>: spot-check the ledger, run the pilot, and keep the reuse note with the ledger ids it cites.</p>
+</main>
+</body>
+</html>
