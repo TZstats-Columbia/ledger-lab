@@ -37,7 +37,7 @@ Then go through the go / no-go gate on the transfer card. It ends in one of thre
 
 - Run a small pilot next to the plain baseline (here OLS) on held-out data.
 - Run the transfer card's *Diagnostics to run* and the checklist's *After you run it*: gradient norm, the ω optimality condition, error against OLS.
-- Compare with the card's *Expected gain* (here about 10–15 % lower error than OLS, SHOWN) and *Known failure regimes* (here β ≈ 0 collapses to OLS).
+- Compare with the card's *Expected gain* (here the card says about 10–15 % lower error than OLS, but the claim it cites, `C-REG-accuracy-runtime-tradeoffs`, gives no number: set your own bar from the pilot) and *Known failure regimes* (here β ≈ 0 collapses to OLS).
 
 ## 5. Report: a one-paragraph reuse note
 
