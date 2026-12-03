@@ -112,6 +112,9 @@
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; font-size: 15px; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
   tr:last-child td { border-bottom: 0; }
+  .what3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0 0; }
+  .what3 .card h3 { margin: 0 0 6px; font-size: 16px; } .what3 .card p { margin: 0; font-size: 15px; color: var(--muted); }
+  @media (max-width: 720px) { .what3 { grid-template-columns: 1fr; } }
   .note { background: var(--warn-bg); border-left: 3px solid var(--notest); padding: 12px 16px; border-radius: 6px; margin: 14px 0; }
   ul.plain { padding-left: 20px; margin: 10px 0; } ul.plain li { margin-bottom: 6px; }
   footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -213,7 +216,7 @@
 <main>
   <div class="brand"><b>&#9670;</b> Ledger Lab</div>
   <h1>A paper and its code in. A verified claim ledger and a transfer kit out.</h1>
-  <p class="lead">Paste a paper link and the authors' GitHub link. Agents on Groq read every part, record each claim with its quote, run the authors' code, attack their own ledger and settle what the evidence allows. You get back the ledger and the files you need to reuse the method: a transfer card, a reuse checklist and a code map.</p>
+  <p class="lead">Paste a paper link and the authors' GitHub link. Agents on Groq read every part, record each claim with its quote, run the authors' code, attack their own ledger and settle what the evidence allows. You get back the ledger and the files that help you reuse the method alongside the paper and code: a transfer card, a reuse checklist and a code map.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/codespaces/new?repo=TZstats-Columbia/ledger-lab&amp;ref=main" target="_blank" rel="noopener noreferrer">Open in GitHub Codespaces</a>
     <a class="btn" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Get a free Groq key</a>
@@ -221,6 +224,16 @@
   </div>
   <p class="small">Ledger Lab runs in your own Codespace, because a build takes minutes and runs the authors' code. You need a free GitHub account.</p>
   <p class="note phone-note"><b>On a phone?</b> Watch the replay and open the kit here. Start the Codespace on a laptop: that is where you paste the paper and run the build.</p>
+
+  <section class="narrow" id="what">
+  <h2>What the ledger is</h2>
+  <p class="sub">The claim ledger is the paper and its code, reorganised, plus more. It is an add-on: the paper and the code stay the source.</p>
+  <div class="what3">
+    <div class="card"><h3>Reorganised</h3><p>Every claim, assumption and code fact is mapped, each with its quote from the paper or its file and line in the code. The map takes <b id="ratioWhat">about 10&times;</b> fewer tokens than the paper and code.</p></div>
+    <div class="card"><h3>Plus more</h3><p>What neither the paper nor the code says on its own: how well each claim is supported, which checks ran the authors' code, what an adversary challenged, and questions for the authors.</p></div>
+    <div class="card"><h3>An add-on</h3><p>A small model reads the ledger first to know what matters and where it is, then opens the exact passage or line it points to. Keep the paper and code next to it.</p></div>
+  </div>
+  </section>
 
   <section class="narrow" id="start">
   <h2>Start in five minutes</h2>
@@ -268,7 +281,7 @@
   <div class="tablewrap"><table>
     <tr><th>Skill</th><th>What it asks</th><th>What you get</th></tr>
     <tr><td><code>use-this-method</code></td><td>Your problem, your data, your baseline, and whether the key assumptions hold for you</td><td>Go, go with changes or no-go, a pilot plan and a filled-in reuse note</td></tr>
-    <tr><td><code>reproduce-a-result</code></td><td>Which result to rebuild, and whether you can run the authors' code</td><td>A score against the authors' code, and the ledger items to fix</td></tr>
+    <tr><td><code>reproduce-a-result</code></td><td>Which result to rebuild, and whether you can run the authors' code</td><td>A score against the authors' code, and the ledger items to fix: a check of how much of the method the map carries</td></tr>
   </table></div>
   <ol class="steps">
     <li><b>In the Claude app</b>Turn on code execution, attach the kit zip to a new chat and send: <em>Unzip this, read START-HERE.md, and run the use-this-method skill with me.</em></li>
@@ -364,7 +377,7 @@ const KIT = [
   ["transfer-card.md", "Transfer card", "What the method needs, what must not change, a go / no-go gate, the expected gain and where it breaks. Every line cites ledger ids."],
   ["reuse-checklist.md", "Reuse checklist", "Tick through it before you reuse the method: assumptions to confirm, what you can rely on, what to treat with care."],
   ["code-map.md", "Code map", "What the authors' code does, file by file with line numbers, and every place it differs from the paper."],
-  ["method_digest.md", "Method digest", "The whole ledger as compact text. Give it to an assistant instead of the paper."],
+  ["method_digest.md", "Method digest", "The whole ledger as compact text. Give it to an assistant with the paper and code, so it knows what matters and where to look."],
   ["author-questions.md", "Author questions", "What only the authors can settle, with what happens if they never answer."],
   ["ledger.yaml", "Claim ledger", "Every claim and assumption with its quote, status, evidence and challenges. The source of everything else."],
 ];
@@ -540,7 +553,8 @@ async function init() {
   const mx = Math.max(...sizes.map((r) => r[1]));
   $("#sizes").innerHTML = sizes.map(([l, v, c]) => `<div class="row"><span>${l}</span><div class="bar ${c}" style="width:${Math.max(1, (100 * v) / mx)}%"></div><span class="num2">${fmtK(v)}</span></div>`).join("");
   const c = st.compression;
-  $("#sizeNote").innerHTML = `Tokens, at about 4 characters each. The digest is <b>${c.digest_vs_source}×</b> smaller than the paper and code, so an assistant that reads it instead saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens every time. The build pays for itself after about <b>${c.reads_to_pay_back_build}</b> reads.`;
+  $("#sizeNote").innerHTML = `Tokens, at about 4 characters each. The digest maps the paper and code in <b>${c.digest_vs_source}×</b> fewer tokens. An assistant that reads it first, and opens the paper or code only at the passages it points to, saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens on each pass over the method. The build pays for itself after about <b>${c.reads_to_pay_back_build}</b> passes.`;
+  if (c.digest_vs_source) $("#ratioWhat").textContent = `about ${Math.round(c.digest_vs_source)}×`;
   const bs = ["extract", "challenge", "adjudicate", "render"].filter((s) => st.spent.by_stage[s]);
   const mt = Math.max(...bs.map((s) => st.spent.by_stage[s]));
   $("#spent").innerHTML = bs.map((s) => `<div class="row"><span>${TITLES[s]}</span><div class="bar stg" style="width:${Math.max(1, (100 * st.spent.by_stage[s]) / mt)}%"></div><span class="num2">${fmtK(st.spent.by_stage[s])}</span></div>`).join("");

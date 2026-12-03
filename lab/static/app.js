@@ -884,7 +884,7 @@ async function tabMore() {
     api(`/api/projects/${CUR}/file?path=output/knowledge/method_digest.md`),
     api(`/api/projects/${CUR}/file?path=output/knowledge/author-questions.md`).catch(() => ""),
   ]);
-  el.innerHTML = `<p class="muted small">The method digest is the whole ledger as compact text: give it to an assistant instead of the paper. The author questions are what only the authors can settle.</p>
+  el.innerHTML = `<p class="muted small">The method digest is the whole ledger as compact text: give it to an assistant with the paper and code, so it knows what matters and where to look. The author questions are what only the authors can settle.</p>
     <h3>Author questions</h3><div class="md">${md(aq)}</div><h3>Method digest</h3><div class="md">${md(dg)}</div>`;
 }
 
@@ -917,7 +917,7 @@ async function tabOverview() {
     <div class="grid2">
       <div class="card bars"><h3 class="h0">Size: what went in, what came out</h3>
         ${sizes.map(([l, v, cls]) => `<div class="row"><span class="name">${l}</span><div class="bar sz ${cls || ""}" style="width:${Math.max(1, (100 * v) / maxS)}%"></div><span>${fmtK(v)}</span></div>`).join("")}
-        <p class="small muted">Tokens, at about 4 characters per token. ${c.tokens_saved_per_read ? `An assistant that reads the digest instead of the paper and code saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens every time${c.reads_to_pay_back_build ? `, so the build pays for itself after about <b>${c.reads_to_pay_back_build}</b> reads` : ""}.` : ""}</p>
+        <p class="small muted">Tokens, at about 4 characters per token. ${c.tokens_saved_per_read ? `An assistant that reads the digest first, and opens the paper or code only where it points, saves about <b>${fmtK(c.tokens_saved_per_read)}</b> tokens on each pass${c.reads_to_pay_back_build ? `, so the build pays for itself after about <b>${c.reads_to_pay_back_build}</b> passes` : ""}.` : ""}</p>
       </div>
       <div class="card bars"><h3 class="h0">Tokens spent, by step</h3>
         ${bs.map((x) => `<div class="row"><span class="name">${CFG.stage_titles[x]}</span><div class="bar" style="width:${(100 * st[x]) / maxT}%;background:var(--accent)"></div><span>${fmtK(st[x])}</span></div>`).join("") || `<p class="muted small">No tokens spent yet.</p>`}
