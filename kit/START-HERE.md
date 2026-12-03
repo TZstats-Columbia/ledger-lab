@@ -1,11 +1,13 @@
 # Start here
 
+The ledger is the paper and its code, reorganised (every claim, assumption and code fact with its quote or file and line, in about a tenth of the tokens), plus statuses, checks, challenges and author questions. Use it next to the paper and code, not instead of them: it tells you what matters and where to look.
+
 This kit comes with two guided skills. Each asks you questions one at a time, does the work, and ends with a conclusion you can use.
 
 | You want to | Skill | You get |
 |---|---|---|
 | Find out whether the method fits **your own problem** | `use-this-method` | a decision (go, go with changes, or no-go), a pilot plan and a filled-in reuse note |
-| Test whether the ledger is enough to **reproduce a result** of the paper | `reproduce-a-result` | a score against the authors' code, and the ledger items to fix |
+| Check how much of the method the ledger carries by **reproducing a result** of the paper | `reproduce-a-result` | a score against the authors' code, and the ledger items to fix |
 
 ## How to start
 

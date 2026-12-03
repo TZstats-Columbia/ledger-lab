@@ -2,7 +2,7 @@
 
 > **Just opened a Codespace?** If VS Code asks whether you trust the authors of the files, click **Trust Folder & Continue**. A start page with your app link then opens next to this one.
 
-Give it a paper and its code. Agents on [Groq](https://console.groq.com) (or with your OpenAI, Anthropic, Gemini or OpenRouter key) build a **verified claim ledger**: every claim and assumption with its quote, checked against the authors' code where they can, attacked by a second agent and settled from the evidence. You get the ledger back with a **transfer kit** for reusing the method: a transfer card, a reuse checklist, a code map and a compact digest. One click runs it all, and the page shows each step as it works. An optional test, the protocol from *Answering to Two Parties* (Study 1), measures whether the ledger helps.
+Give it a paper and its code. Agents on [Groq](https://console.groq.com) (or with your OpenAI, Anthropic, Gemini or OpenRouter key) build a **verified claim ledger**: every claim and assumption with its quote, checked against the authors' code where they can, attacked by a second agent and settled from the evidence. You get the ledger back with a **transfer kit** for reusing the method: a transfer card, a reuse checklist, a code map and a compact digest. The ledger is the paper and code reorganised, plus more: the same claims, assumptions and code facts in about a tenth of the tokens, each pointing to its passage or line, plus statuses, checks, challenges and author questions. It is an add-on that helps a small model find and use the right parts of the paper and code, not a replacement for them. One click runs it all, and the page shows each step as it works. An optional test, the protocol from *Answering to Two Parties* (Study 1), measures whether the ledger helps.
 
 Everything runs in your own Codespace or on your laptop. Your key stays in your browser tab and in memory during a run. It is never written to disk.
 
@@ -48,7 +48,7 @@ python lab/app.py                                      # open http://127.0.0.1:8
    | `transfer-card.md` | what the method needs, what must not change, a go / no-go gate, the expected gain, where it breaks, and what to run afterwards |
    | `reuse-checklist.md` | assumptions to confirm (with how to check each), what you can rely on, what to treat with care, paper-vs-code differences, open author questions |
    | `code-map.md` | what the code does, file by file with line numbers |
-   | `method_digest.md` | the whole ledger as compact text, for an assistant to read instead of the paper |
+   | `method_digest.md` | the whole ledger as compact text, for an assistant to read first, next to the paper and code |
    | `author-questions.md`, `ledger.yaml`, `ledger-v1.yaml`, `checks/`, `stats.json` | the rest |
 
    The zip also has `source.json` (the paper's title and link, the repository link and the commit), `START-HERE.md` and two guided skills for Claude (from `kit/`), which ask one question at a time:

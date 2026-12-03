@@ -2421,7 +2421,7 @@ KIT_FILES = {
     "transfer-card.md": "what the method needs, preserves and promises, and where it breaks",
     "reuse-checklist.md": "a checklist to work through before reusing the method",
     "code-map.md": "what the authors' code does, file by file, with line numbers",
-    "method_digest.md": "the whole ledger as compact text, for an assistant to read instead of the paper",
+    "method_digest.md": "the whole ledger as compact text, for an assistant to read first, next to the paper and code",
     "author-questions.md": "what only the authors can settle",
     "ledger.yaml": "the full verified claim ledger",
 }
